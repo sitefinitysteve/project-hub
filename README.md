@@ -7,18 +7,26 @@ A native Apple Silicon macOS workspace for running local development commands an
 Open **dist/Project Hub.app**. To build from source on an Apple Silicon Mac with Xcode and Swift 6.2 or newer, run the following from the project directory.
 
 ```sh
-./Scripts/build-app.sh
-open "dist/Project Hub.app"
+./Scripts/build-app.sh --run
 ```
 
-The script resolves pinned Swift packages and creates a locally signed application for macOS 14 or later. It does not install any services. Run `swift test` to exercise the Git, project and terminal integration tests.
+Omit `--run` to build without opening the app. With `--run`, an open copy of this checkout is asked to quit normally first. The script resolves pinned Swift packages and creates a locally signed application for macOS 14 or later. It does not install any services. Run `swift test` to exercise the Git, project and terminal integration tests.
 
 ## Use
 
 1. Drag project folders into the window or press **⌘O**. Folders without a Git repository work for commands too.
-2. Click **+** beside a project or press **⌘N**. Give the command a name, enter a shell command such as `php artisan dev`, `bun dev` or `scripts/share.sh`, and choose a working directory if needed. Relative paths resolve from the project folder.
-3. Press **⌘R** to run or stop, **⇧⌘R** to restart, and **⌘1–9** to switch terminals. Click inside the terminal to type, paste or send Ctrl-C. Right-click a stopped command to edit or remove it.
-4. Select **Changes** or press **⇧⌘G** for a repository-wide view. Staged diffs compare HEAD to the index. Unstaged diffs compare the index to the working tree. A partially staged file appears in both sections. Hover over a row for stage or unstage, or use the button above the diff. **⌘R** refreshes immediately. The active Changes pane also refreshes every three seconds.
+2. If scripts are found, check the ones you want and click **Import**. To rescan an existing project, choose **Import Scripts** from its menu or press **⇧⌘I**.
+3. Click **+** beside a project or press **⌘N**. Give the command a name, enter a shell command such as `php artisan dev`, `bun dev` or `scripts/share.sh`, and choose a working directory if needed. Relative paths resolve from the project folder.
+4. Press **⌘R** to run or stop, **⇧⌘R** to restart, and **⌘1–9** to switch terminals. Click inside the terminal to type, paste or send Ctrl-C. Right-click a stopped command to edit or remove it.
+5. Select **Changes** or press **⇧⌘G** for a repository-wide view. Staged diffs compare HEAD to the index. Unstaged diffs compare the index to the working tree. A partially staged file appears in both sections. Hover over a row for stage or unstage, or use the button above the diff. **⌘R** refreshes immediately. The active Changes pane also refreshes every three seconds.
+
+## Script import and removal
+
+Project Hub reads the scripts section of `package.json` and `composer.json` in the project folder, its direct subfolders, and workspaces under `apps`, `packages` and `services`. It skips dependency and build directories. It suggests npm, Bun, pnpm or Yarn from the package manager declaration and lockfiles. You can change the runner per package.
+
+Import saves only the selected commands and their working directories. They start with auto-start and auto-restart off. The package manager reads the current script definition when you run a command. Review project scripts before running them.
+
+**Remove from List** only changes the local Project Hub list. Removing a command or project leaves the folder, manifests and source files untouched.
 
 ## Command options
 
@@ -29,7 +37,7 @@ The script resolves pinned Swift packages and creates a locally signed applicati
 
 ## Local data and limits
 
-Saved projects and command strings live in plain text in `~/Library/Application Support/Project Hub/projects.json`. Keep secrets out of saved commands. No command definitions are imported from repositories. Commands run with your account's privileges using interactive login zsh. Input stays local. There is no MCP server.
+Saved projects and command strings live in plain text in `~/Library/Application Support/Project Hub/projects.json`. Keep secrets out of saved commands. Commands run with your account's privileges using interactive login zsh. Input stays local. There is no MCP server.
 
 Each started command has a 4,000-line scrollback buffer in memory. Starting a new run replaces its previous terminal. Stop signals the terminal process group, escalating from interrupt to terminate to kill. Processes that explicitly daemonize or start an independent session can outlive the terminal.
 
