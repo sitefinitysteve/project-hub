@@ -41,11 +41,11 @@ Install Git and the tools your commands use on the same operating system as Proj
 
 1. **Add a folder.** Drop it into the window or click **Add Project**. Project Hub looks for a favicon or app icon in the folder.
 2. **Pick your scripts.** Choose which scripts to import from `package.json` or `composer.json`. Use the **+** beside the project to save any other shell command.
-3. **Click Run.** Start as many commands as you need. Click inside a terminal to type, paste, or answer a prompt.
-4. **Watch two commands side by side.** Click **Split** and choose another command in the project, or right-click it in the sidebar and choose **Open Beside**. Shift-click works too. Start it with **Run** if it's stopped.
+3. **Start a command.** Hover over it in the sidebar and click the play icon, or right-click and choose **Run**. Click inside a terminal to type, paste, or answer a prompt.
+4. **Watch two commands side by side.** Right-click a second command in the same project and choose **Open Beside**. Shift-click works too. Start it with **Run** if it's stopped.
 5. **Open Changes.** Click **Changes** directly under the project name. Select a file to see its diff while your commands keep running.
 
-Drag the divider to resize terminals, or double-click it to give them equal space. Click a pane to direct keyboard shortcuts to it. Hover over its title to see the shell command. **×** closes the pane and leaves the command running. Use **Stop** to end the process.
+Drag the divider to resize terminals, or double-click it to give them equal space. Click a pane to direct keyboard shortcuts to it. Hover over its title to see the shell command. Right-click the command in the sidebar and choose **Close Pane** to hide its terminal while it keeps running. Use **Stop** to end the process.
 
 For example, here’s how you might set up a Laravel project with a separate frontend. Leave **Working directory** blank to run a command in the project root.
 
@@ -67,7 +67,7 @@ Choose **… → Import Scripts** to rescan. Project Hub checks the project root
 
 Imported commands call the package manager by script name. Edit the script body in your project and the next run picks it up. Importing a script leaves it stopped.
 
-Stop a command and click **Edit** to change its settings.
+Stop a command, then right-click it in the sidebar and choose **Edit Command** to change its settings.
 
 | Setting | Behavior |
 | --- | --- |

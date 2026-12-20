@@ -19,6 +19,8 @@ import {
   Play,
   Square,
   Columns2,
+  RotateCw,
+  Eraser,
   SquarePen,
   Download,
   Image,
@@ -62,9 +64,6 @@ const commands = computed(() => projects.value.flatMap((p) => p.commands))
 const running = computed(() => Array.from(sessions.values()).filter((s) => s.active))
 const layouts = reactive(new Map<string, PaneLayout>())
 const layout = computed(() => project.value && layouts.get(project.value.id))
-const choices = computed(
-  () => project.value?.commands.filter((c) => !layout.value?.has(c.id)) || [],
-)
 const editor = ref<{
   project: Project
   mode: 'edit' | 'rename' | 'import'
@@ -219,7 +218,7 @@ function popup(e: MouseEvent, p: Project, c?: CommandSpec) {
     project: p,
     command: c,
     x: Math.min(e.clientX, innerWidth - 260),
-    y: Math.min(e.clientY, innerHeight - (c ? 160 : 300)),
+    y: Math.min(e.clientY, innerHeight - (c ? 238 : 300)),
   }
 }
 function run(id = selected.value, restart = false) {
@@ -488,14 +487,8 @@ onMounted(async () => {
             :id="pane.id"
             :active="selected === pane.id"
             :style="{ flexGrow: pane.weight }"
-            :split="layout.panes.length > 1"
             :mod="mod"
-            :choices="choices"
             @focus="select(project, pane.id)"
-            @run="run(pane.id, $event)"
-            @edit="editor = { project, mode: 'edit', command: $event }"
-            @split="select(project, $event, true)"
-            @close="closePane(pane.id)"
           />
         </template>
       </div>
@@ -537,6 +530,26 @@ onMounted(async () => {
           @click="select(menu.project, menu.command.id, true)"
         >
           <Columns2 />Open Beside
+        </button>
+        <button
+          v-else-if="command && project === menu.project && layout && layout.panes.length > 1"
+          title="Close this pane without stopping the command"
+          @click="closePane(menu.command.id)"
+        >
+          <X />Close Pane
+        </button>
+        <button
+          v-if="sessions.get(menu.command.id)?.term"
+          :disabled="sessions.get(menu.command.id)?.phase === 'Stopping'"
+          @click="run(menu.command.id, true)"
+        >
+          <RotateCw />Restart
+        </button>
+        <button
+          v-if="sessions.get(menu.command.id)?.term"
+          @click="sessions.get(menu.command.id)?.term?.clear()"
+        >
+          <Eraser />Clear Scrollback
         </button>
       </template>
       <template v-else>
