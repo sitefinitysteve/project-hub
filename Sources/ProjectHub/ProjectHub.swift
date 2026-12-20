@@ -13,10 +13,12 @@ enum Palette {
 @main struct ProjectHub: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
   @State private var hub = Workspace.shared
+  @State private var showingAbout = false
 
   var body: some Scene {
     Window("Project Hub", id: "hub") {
       HubView(hub: hub)
+        .sheet(isPresented: $showingAbout) { AboutProjectHub() }
         .preferredColorScheme(.dark)
         .tint(Palette.accent)
         .frame(minWidth: 860, minHeight: 510)
@@ -24,6 +26,9 @@ enum Palette {
     .windowStyle(.hiddenTitleBar)
     .defaultSize(width: 1210, height: 790)
     .commands {
+      CommandGroup(replacing: .appInfo) {
+        Button("About Project Hub") { showingAbout = true }
+      }
       CommandGroup(replacing: .newItem) {
         Button("Add Project…") { hub.chooseFolders() }.keyboardShortcut("o")
         Button("Add Command…") {
@@ -44,5 +49,31 @@ enum Palette {
         }
       }
     }
+  }
+}
+
+private struct AboutProjectHub: View {
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    VStack(spacing: 10) {
+      Image(nsImage: NSApplication.shared.applicationIconImage)
+        .resizable().frame(width: 96, height: 96)
+      Text("Project Hub").font(.title.bold())
+      if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
+        as? String
+      {
+        Text("Version \(version)").font(.callout).foregroundStyle(Palette.muted)
+      }
+      Divider().padding(.vertical, 7)
+      Text("Steve McNiven-Scott").font(.headline)
+      Link("SitefinitySteve", destination: URL(string: "https://www.sitefinitysteve.com")!)
+      Link(destination: URL(string: "https://github.com/sitefinitysteve/project-hub")!) {
+        Label("View on GitHub", systemImage: "arrow.up.right.square")
+      }
+      Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+        .buttonStyle(SheetButton(primary: true)).padding(.top, 12)
+    }.padding(24).frame(width: 340).background(Palette.panel)
+      .onExitCommand { dismiss() }
   }
 }
