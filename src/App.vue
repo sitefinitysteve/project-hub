@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch, nextTick, defineAsyncComponent } from 'vue'
+import { getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
 import { Menu } from '@tauri-apps/api/menu'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -36,6 +37,8 @@ import logo from '../src-tauri/icons/128x128@2x.png'
 const Changes = defineAsyncComponent(() => import('./Changes.vue'))
 const changes = ref<{ refresh: () => void }>()
 const win = getCurrentWindow()
+const version = ref('')
+void getVersion().then((value) => (version.value = value))
 const windows = navigator.userAgent.includes('Windows')
 const mod = windows ? 'Ctrl+' : '⌘'
 const projects = ref<Project[]>([]),
@@ -569,7 +572,7 @@ onMounted(async () => {
       <div class="modal about">
         <img :src="logo" alt="" />
         <h2>Project Hub</h2>
-        <small>Version 1.0.0</small>
+        <small v-if="version">Version {{ version }}</small>
         <hr />
         <b>Steve McNiven-Scott</b
         ><button class="mint" @click="openUrl('https://www.sitefinitysteve.com')">

@@ -2,14 +2,28 @@
   "name": "project-hub",
   "private": true,
   "version": "1.0.0",
+  "description": "A desktop app for running project commands and reviewing Git changes on macOS and Windows.",
+  "author": {
+    "name": "Steve McNiven-Scott",
+    "url": "https://www.sitefinitysteve.com/"
+  },
+  "homepage": "https://www.sitefinitysteve.com/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sitefinitysteve/project-hub.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sitefinitysteve/project-hub/issues"
+  },
   "type": "module",
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build",
     "ui:build": "vue-tsc --noEmit && vite build",
-    "test": "vue-tsc --noEmit && vitest run src && cargo test --manifest-path src-tauri/Cargo.toml",
+    "test": "vue-tsc --noEmit && vitest run src && cargo test --locked --manifest-path src-tauri/Cargo.toml",
     "tauri": "tauri",
-    "check": "prettier --check src vite.config.ts && cargo fmt --manifest-path src-tauri/Cargo.toml --check && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings"
+    "check": "node Scripts/version.mjs && prettier --check src Scripts/version.mjs vite.config.ts && cargo fmt --manifest-path src-tauri/Cargo.toml --check && cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings",
+    "version": "node Scripts/version.mjs --sync"
   },
   "dependencies": {
     "@lucide/vue": "^1.94.0",
@@ -31,5 +45,6 @@
     "vite": "^8.4.4",
     "vitest": "^5.1.2",
     "vue-tsc": "^3.4.3"
-  }
+  },
+  "license": "MIT"
 }

@@ -28,6 +28,10 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "SitefinitySteve",
+    "copyright": "Copyright © 2026 Steve McNiven-Scott",
+    "resources": { "../LICENSE": "LICENSE.txt" },
+    "homepage": "https://www.sitefinitysteve.com/",
     "targets": ["app", "nsis"],
     "icon": [
       "icons/32x32.png",

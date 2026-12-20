@@ -1,123 +1,100 @@
 <p align="center">
-  <img src="docs/images/project-hub.png" alt="" width="108">
+  <img src="docs/images/project-hub.png" width="112" height="112" alt="">
 </p>
 
 <h1 align="center">Project Hub</h1>
 
 <p align="center">
-  Run local development commands and review Git changes in one desktop window.<br>
-  Built with Tauri, Rust, Vue, and TypeScript for macOS and Windows 11.
+  <strong>Run your dev servers. Watch your tests. Review your Git changes.</strong><br>
+  One desktop window for all your local projects on macOS and Windows.
 </p>
 
 <p align="center">
-  <a href="#build-and-run">Build and run</a> ·
-  <a href="#add-a-project">Add a project</a> ·
-  <a href="#review-git-changes">Git views</a> ·
-  <a href="#keyboard-shortcuts">Shortcuts</a>
+  <a href="https://github.com/sitefinitysteve/project-hub/releases"><strong>Releases &amp; downloads</strong></a> &nbsp; · &nbsp;
+  <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
+  <a href="#review-a-diff">Git views</a> &nbsp; · &nbsp;
+  <a href="docs/development.md">Build from source</a>
 </p>
 
-![Project Hub running a Bun test watcher alongside a development server, with three projects in the sidebar](docs/images/terminal.png)
+<p align="center">
+  Built by <a href="https://www.sitefinitysteve.com/"><strong>SitefinitySteve</strong></a> &nbsp; · &nbsp;
+  <a href="LICENSE">MIT license</a>
+</p>
 
-Keep a dev server, a queue worker, and a test watcher running while you review a diff. Each command has its own interactive terminal. Switch projects, answer a prompt, or check the last test run without restarting anything.
+![Project Hub running a Bun test watcher and dev server, with saved commands grouped under three projects](docs/images/terminal.png)
 
-## Build and run
+Keep your API, queue worker, and frontend running while you check a failing test or stage a fix. Each command gets its own interactive terminal. Click back to it and your output is still there.
 
-Install Git, [Node.js](https://nodejs.org/) 22.12 or later with npm, and [stable Rust](https://rustup.rs/). Follow the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
+## Install
 
-| Platform | What you need to build | What you get |
+Choose the installer for your machine under **Assets** on the [GitHub Releases page](https://github.com/sitefinitysteve/project-hub/releases). If there are no releases yet, [build from source](docs/development.md).
+
+| Your machine | Choose the file ending in | Install |
 | --- | --- | --- |
-| macOS 14+ on Apple Silicon | Xcode Command Line Tools | A macOS app bundle |
-| Windows 11 | Microsoft C++ Build Tools with **Desktop development with C++**, plus WebView2 | An NSIS installer |
+| Apple Silicon Mac running macOS 14 or later | `macOS-arm64.dmg` | Drag Project Hub into Applications. |
+| Windows 11 on Intel or AMD | `Windows-x64-setup.exe` | Run the installer. |
+| Windows 11 on ARM, including Parallels on Apple Silicon | `Windows-arm64-setup.exe` | Run the installer inside Windows. |
 
-```sh
-git clone https://github.com/sitefinitysteve/project-hub.git
-cd project-hub
-npm ci
-npm run dev
-```
+Install Git and the tools your commands use on the same operating system as Project Hub. You can run commands in folders outside Git too.
 
-To build a release, run the command for your platform from the repository root.
+## Quick start
 
-| Platform | Command | Output |
-| --- | --- | --- |
-| macOS | `./Scripts/build-app.sh --run` | `src-tauri/target/release/bundle/macos/Project Hub.app` |
-| Windows | `npm run build -- --bundles nsis` | `src-tauri/target/release/bundle/nsis/` |
+1. **Add a folder.** Drop it into the window or click **Add Project**. Project Hub looks for a favicon or app icon in the folder.
+2. **Pick your scripts.** Choose which scripts to import from `package.json` or `composer.json`. Use the **+** beside the project to save any other shell command.
+3. **Click Run.** Start as many commands as you need. Click inside a terminal to type, paste, or answer a prompt.
+4. **Open Changes.** Select a file to see its diff while your commands keep running.
 
-On macOS, omit `--run` to build without opening the app. You can copy the bundle to **Applications**. On Windows, run the generated setup executable.
+For example, here’s how you might set up a Laravel project with a separate frontend. Leave **Working directory** blank to run a command in the project root.
 
-<details>
-<summary>Windows 11 on ARM, including Parallels on Apple Silicon</summary>
-
-For a native Windows build, install the [ARM64 C++ tools](https://v2.tauri.app/distribute/windows-installer/#building-for-arm64) and run these commands in Windows.
-
-```powershell
-rustup target add aarch64-pc-windows-msvc
-npm run build -- --target aarch64-pc-windows-msvc --bundles nsis
-```
-
-To cross-compile on a Mac, put [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases) and NSIS (`makensis`) on your `PATH`. Then run the following commands.
-
-```sh
-rustup target add aarch64-pc-windows-gnullvm
-./Scripts/build-windows-arm64.sh
-```
-
-The [cross-build script](Scripts/build-windows-arm64.sh) includes the ARM64 WebView2 loader in the installer. Look in `src-tauri/target/aarch64-pc-windows-gnullvm/release/bundle/nsis/`. Install Git and your project tools inside Windows to run them there.
-
-</details>
-
-## Add a project
-
-1. Drag a folder into the window or click **Add Project**. Commands work in any folder, including folders outside Git.
-2. If Project Hub finds scripts, select the ones you want and click **Import**. You can reopen **Import Scripts** from the project's **…** menu.
-3. For any other command, click **+** beside the project. Enter a name, a command, and an optional working directory.
-4. Select a command and click **Run**. Click inside the terminal to type or paste. Stop the command before editing it.
-
-For example, a project with a Laravel backend and a separate frontend could use these commands.
-
-| Name | Command | Working directory |
+| Command name | What runs | Working directory |
 | --- | --- | --- |
 | API server | `php artisan serve` | Project root |
 | Queue worker | `php artisan queue:work` | Project root |
 | Frontend | `bun run dev` | `apps/web` |
 | Test watcher | `bun test --watch` | `apps/web` |
-| Local tunnel | `cloudflared tunnel --url http://localhost:8000` | Project root |
+| Cloudflare tunnel | `cloudflared tunnel --url http://localhost:8000` | Project root |
 
-Leave the directory blank to use the project root. Relative paths start there. Project Hub runs commands in an interactive login zsh on macOS and Windows PowerShell on Windows.
+> [!TIP]
+> Have three folders named `frontend`? Choose **… → Rename Project** to give each one a display name. Search works with either name. **Remove from List** leaves your folders, files, and scripts untouched.
 
-**Importing scripts** reads the `scripts` section of `package.json` and `composer.json`. Project Hub checks the project root, direct subfolders, and packages under `apps/*`, `packages/*`, and `services/*`. It suggests npm, Bun, pnpm, or Yarn based on the package manager declaration and lockfiles. You can change the runner before importing. Each saved command calls the package manager, so edits to a script body take effect on the next run.
+<details>
+<summary><strong>Script discovery and command settings</strong></summary>
 
-**Rename Project** sets a local display name. You can still search for the original folder name. Choose **Use Folder Name** to reset it. Project Hub looks for local favicons and app icons. Use **Choose Icon** to override the result.
+Choose **… → Import Scripts** to rescan. Project Hub checks the project root, direct subfolders, and packages under `apps/*`, `packages/*`, and `services/*`. It detects npm, Bun, pnpm, or Yarn from the package manager declaration and lockfiles. You can change the runner before importing.
 
-> [!IMPORTANT]
-> **Remove from List** only removes entries and saved commands from Project Hub. It leaves the project folder, source files, and package scripts in place. Stop affected commands first.
+Imported commands call the package manager by script name. Edit the script body in your project and the next run picks it up. Importing a script leaves it stopped.
 
-### Command options
+Stop a command and click **Edit** to change its settings.
 
 | Setting | Behavior |
 | --- | --- |
-| Auto-start | Runs the command when Project Hub opens. Saving or importing a command leaves it stopped. |
-| Auto-restart | Restarts after any exit, including success. Repeated short runs increase the delay up to 30 seconds. **Stop** cancels retries. |
-| File watching | Restarts a running command when a matching file changes. Use patterns such as `src/**/*.ts` relative to the working directory. Exclude generated output to avoid restart loops. |
-| Notifications | **Important** reports failures. **All** also reports normal exits, file restarts, and terminal alerts. **None** silences them. |
+| Auto-start | Starts the command when Project Hub opens. |
+| Auto-restart | Restarts after any exit, including success. Repeated quick exits increase the delay up to 30 seconds. **Stop** cancels retries. |
+| File watching | Restarts a running command on matching changes. Patterns such as `src/**/*.ts` start in the working directory. Avoid matching build output. |
+| Notifications | **Important** reports failures. **All** adds normal exits, file restarts, and terminal alerts. **None** silences them. |
 
-## Review Git changes
+</details>
 
-Select **Changes** under a project, then click a file. The list covers the entire repository, even when you opened a subfolder.
+## Review a diff
 
-![Unified Git diff with old and new line numbers, highlighted edits, and separate Staged and Changes lists](docs/images/changes.png)
+**Staged** shows what will go into your next commit. **Changes** shows edits you haven’t staged yet and untracked files. If you stage a file and edit it again, it appears in both lists. Click either entry to see exactly what belongs to that version.
 
-**Staged** shows what would go into the next commit. **Changes** shows edits since the last staging operation and untracked files. A partially staged file appears in both lists with a different diff in each.
+![Unified diff showing staged changes to shipping rates, old and new line numbers, and highlighted edits](docs/images/changes.png)
 
-| View | When to use it |
-| --- | --- |
-| Unified | Read additions and deletions together with surrounding lines. |
-| [Split](docs/images/split.png) | Compare the old and new versions side by side. |
-| [Full File](docs/images/full.png) | Read unchanged context too. Click or drag the overview on the right to jump between edits. |
+<table>
+  <tr>
+    <td width="50%"><strong>Split</strong><br>Compare the old and new code side by side.</td>
+    <td width="50%"><strong>Full File</strong><br>Click or drag the overview on the right to jump to edits.</td>
+  </tr>
+  <tr>
+    <td><a href="docs/images/split.png"><img src="docs/images/split.png" alt="Split diff with aligned old and new versions"></a></td>
+    <td><a href="docs/images/full.png"><img src="docs/images/full.png" alt="Full file with a right-hand overview showing additions and deletions"></a></td>
+  </tr>
+</table>
 
-Use **Stage** or **Unstage** to update the Git index for the entire file. These actions preserve working tree edits. Resolve conflicts and commit with your usual Git tools. The active view refreshes every three seconds.
+**Stage** and **Unstage** update the Git index for a whole file and preserve your working tree edits. Use your usual Git tools to commit or resolve conflicts.
 
-Diff previews have a 512 KiB limit. If the full file exceeds that limit, Project Hub requests just the changed sections. Binary files show Git's summary.
+The active view refreshes every three seconds. It covers the entire repository, even if you opened a subfolder. Previews are limited to 512 KiB. Larger files fall back to changed sections. Binary files show Git’s summary.
 
 ## Keyboard shortcuts
 
@@ -126,32 +103,40 @@ Diff previews have a 512 KiB limit. If the full file exceeds that limit, Project
 | Add a project | ⌘ O | Ctrl O |
 | Add a command | ⌘ N | Ctrl N |
 | Import scripts | ⇧ ⌘ I | Ctrl Shift I |
-| Run or stop the selected command | ⌘ R | Ctrl R |
-| Restart the selected command | ⇧ ⌘ R | Ctrl Shift R |
-| Switch to one of the first nine commands | ⌘ 1–9 | Ctrl 1–9 |
-| Clear terminal scrollback | ⌘ K | Ctrl K |
+| Run or stop a command | ⌘ R | Ctrl R |
+| Restart a command | ⇧ ⌘ R | Ctrl Shift R |
+| Switch between the first nine commands | ⌘ 1–9 | Ctrl 1–9 |
+| Clear scrollback | ⌘ K | Ctrl K |
 | Show changes | ⇧ ⌘ G | Ctrl Shift G |
-| Refresh the Changes view | ⌘ R | Ctrl R |
+| Refresh changes | ⌘ R | Ctrl R |
 
-## Local data
+## What stays on your machine
 
-Project Hub stores project paths, aliases, and command definitions in plain text on your machine.
+Project Hub saves project paths, display names, and commands in plain text. Keep secrets out of saved commands. Each terminal holds up to 4,000 lines of scrollback in memory. Starting a new run replaces the previous terminal.
 
-- macOS uses `~/Library/Application Support/com.sitefinitysteve.projecthub/projects.json`.
-- Windows uses `%APPDATA%\com.sitefinitysteve.projecthub\projects.json`.
+Commands run with your account’s permissions in login zsh on macOS or Windows PowerShell on Windows. Review scripts before running them or turning on auto-start.
 
-On first launch, the Mac app copies settings from the earlier Swift build if it finds `~/Library/Application Support/Project Hub/projects.json`. The original stays intact. Saved auto-start settings carry over.
+<details>
+<summary><strong>Settings locations and migration</strong></summary>
 
-Commands run with your user account's permissions and can modify files. Review scripts before running them or enabling auto-start. Keep secrets out of saved commands.
+| Platform | Settings file |
+| --- | --- |
+| macOS | `~/Library/Application Support/com.sitefinitysteve.projecthub/projects.json` |
+| Windows | `%APPDATA%\com.sitefinitysteve.projecthub\projects.json` |
 
-Each terminal keeps up to 4,000 lines of scrollback in memory. Starting a new run replaces the previous terminal.
+On first launch, the Mac app copies settings from the original Swift build if it finds `~/Library/Application Support/Project Hub/projects.json`. The original stays intact. Auto-start settings carry over.
+
+</details>
 
 ## Development
 
-The [Vue interface](src/) uses [xterm.js](https://xtermjs.org/) for terminals and [diff2html](https://github.com/rtfpessoa/diff2html) for Git diffs. The [Rust backend](src-tauri/src/) manages pseudo-terminals, file watching, local settings, and Git. Tauri uses the operating system's webview.
+Project Hub uses [Tauri](https://tauri.app/), Rust, Vue, and TypeScript. [xterm.js](https://xtermjs.org/) powers the terminals and [diff2html](https://github.com/rtfpessoa/diff2html) renders Git diffs.
 
-Run `npm test` for type checks, frontend tests, and Rust integration tests. Run `npm run check` for Prettier, rustfmt, and Clippy. The tests use temporary folders and local Git repositories.
+[Build and test locally](docs/development.md) · [Report a bug](https://github.com/sitefinitysteve/project-hub/issues/new) · [Prepare a release](docs/releases.md)
 
-## Author
+---
 
-**Steve McNiven-Scott** · [SitefinitySteve](https://www.sitefinitysteve.com) · [GitHub repository](https://github.com/sitefinitysteve/project-hub)
+<p align="center">
+  Created by <strong>Steve McNiven-Scott</strong> at <a href="https://www.sitefinitysteve.com/"><strong>SitefinitySteve</strong></a><br>
+  <a href="https://www.sitefinitysteve.com/">www.sitefinitysteve.com</a> &nbsp; · &nbsp; <a href="LICENSE">MIT License</a>
+</p>

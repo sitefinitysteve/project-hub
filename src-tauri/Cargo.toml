@@ -1,6 +1,11 @@
 [package]
 name = "project-hub"
 version = "1.0.0"
+description = "Run local project commands and review Git changes in one window"
+authors = ["Steve McNiven-Scott"]
+license = "MIT"
+homepage = "https://www.sitefinitysteve.com/"
+repository = "https://github.com/sitefinitysteve/project-hub"
 edition = "2021"
 default-run = "project-hub"
 

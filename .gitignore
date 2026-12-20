@@ -6,3 +6,11 @@ node_modules/
 src-tauri/target/
 src-tauri/gen/
 web-dist/
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.p8
+*.key
+*.pem
