@@ -17,8 +17,31 @@ permissions:
   contents: read
 
 jobs:
+  check_tag:
+    name: Check for a published release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.release.outputs.build }}
+    steps:
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false) | .tag_name')
+          if grep -Fxq -- "$GITHUB_REF_NAME" <<< "$published"; then
+            echo "Release $GITHUB_REF_NAME is already published. Skipping desktop builds."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
   desktop:
     name: ${{ matrix.platform }}
+    needs: check_tag
+    if: ${{ !cancelled() && (needs.check_tag.result == 'skipped' || needs.check_tag.outputs.build == 'true') }}
     strategy:
       fail-fast: false
       matrix:
@@ -79,7 +102,10 @@ jobs:
   draft:
     name: Prepare draft release
     needs: desktop
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.draft && github.ref == 'refs/heads/main')
+    if: >-
+      !cancelled() && needs.desktop.result == 'success' &&
+      ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+       (inputs.draft && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency: project-hub-release

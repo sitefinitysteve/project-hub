@@ -10,6 +10,8 @@
 4. Verify all six assets below. Test the installers on their target machines. Confirm the app starts, an interactive command accepts input, and a Git diff opens.
 5. When ready, publish the draft as the **latest** stable release. This makes the downloads public and offers the update to older installations with the updater. Drafts and prereleases stay out of the update feed.
 
+Publishing a draft can create its version tag and trigger another **Desktop builds** run. When the tag already has a published release, **Check for a published release** passes and the build and draft jobs are skipped.
+
 | Asset suffix | Target |
 | --- | --- |
 | `macOS-arm64.dmg` | Apple Silicon |
