@@ -100,14 +100,15 @@ it('cleans only the selected Node install in a mixed project and refreshes', asy
     folders: [
       node,
       { ...node, path: '/app/api/node_modules', blocked: 'Git-tracked files' },
-      { ...node, kind: 'composer', path: '/app/vendor', blocked: 'Size only' },
+      { ...node, kind: 'composer', path: '/app/vendor' },
     ],
   }
   render(<BuildStorage {...props} usage={mixed} />)
   expect(screen.getByText('PHP · Composer dependencies')).toBeTruthy()
   expect(screen.getByText('Git-tracked files')).toBeTruthy()
   expect(screen.getByRole('button', { name: /Clean Up Rust Builds · 3 GB/ })).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: /Clear node_modules/ }))
+  expect(screen.getAllByRole('button', { name: 'Clear' })).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: 'Clear', description: node.path }))
   const prompt = screen.getByLabelText('Confirm cleanup').textContent
   expect(prompt).toContain(node.path)
   expect(prompt).toContain('500 MB')
@@ -126,7 +127,7 @@ it('prevents node cleanup if a command starts during confirmation', async () => 
     folders: [{ kind: 'node', path: '/app/node_modules', bytes: 10_000, blocked: null }],
   }
   const { rerender } = render(<BuildStorage {...props} usage={data} />)
-  fireEvent.click(screen.getByRole('button', { name: /Clear node_modules/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
   rerender(<BuildStorage {...props} usage={data} active />)
   expect(
     screen.getByRole<HTMLButtonElement>('button', { name: 'Delete Permanently' }).disabled,

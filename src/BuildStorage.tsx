@@ -200,9 +200,10 @@ export default function BuildStorage({
           <section key={group.name}>
             <h3>{group.name}</h3>
             <div className="folders">
-              {group.outputs.map((output) => {
+              {group.outputs.map((output, index) => {
                 const { label, icon: Icon } = kinds[output.kind]
                 const dependency = !('inProject' in output) && canClear(output) ? output : undefined
+                const pathId = dependency ? `dependency-path-${index}` : undefined
                 return (
                   <article key={output.path}>
                     <div className="folder-title">
@@ -213,17 +214,20 @@ export default function BuildStorage({
                       <span className="spacer" />
                       <b className="size">{displayBytes(output.bytes)}</b>
                     </div>
-                    <div className="mono path">{output.path}</div>
+                    <div id={pathId} className="mono path">
+                      {output.path}
+                    </div>
                     <div className="actions">
                       {reveal(output.path, !output.bytes)}
                       <span className="spacer" />
                       {dependency ? (
                         <button
                           className="danger"
+                          aria-describedby={pathId}
                           disabled={busy || !!selection}
                           onClick={() => requestCleanup(dependency)}
                         >
-                          <Trash2 /> Clear {basename(dependency.path)}…
+                          <Trash2 /> Clear
                         </button>
                       ) : output.blocked ? (
                         <small className="locked">
