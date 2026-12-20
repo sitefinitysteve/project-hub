@@ -11,12 +11,23 @@ use std::{
 pub struct Lines {
     added: u64,
     removed: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<String>,
 }
 
 // Keys match Change.key. A null value is binary, an absent key has no usable count.
 type Stats = HashMap<String, Option<Lines>>;
 
-fn tracked(root: &Path, staged: bool, stats: &mut Stats) -> Result<(), String> {
+fn stamp(meta: &fs::Metadata) -> Option<String> {
+    let time = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    Some(format!("{}:{}", meta.len(), time.as_nanos()))
+}
+
+fn tracked(root: &Path, staged: bool, versions: bool, stats: &mut Stats) -> Result<(), String> {
     let mut args = vec![
         "diff",
         "--numstat",
@@ -25,13 +36,37 @@ fn tracked(root: &Path, staged: bool, stats: &mut Stats) -> Result<(), String> {
         "--no-textconv",
         "--no-color",
     ];
+    if versions {
+        args.extend(["--raw", "--no-abbrev"]);
+    }
     if staged {
         args.push("--cached");
     }
     let data = run(root, &args, false)?.0;
     let prefix = if staged { '+' } else { '-' };
     let mut records = data.split_terminator('\0');
+    // With --raw, Git emits object IDs before the numstat records. Use those
+    // for the index and include filesystem metadata for the working copy.
+    let mut revisions = HashMap::new();
     while let Some(record) = records.next() {
+        if versions && record.starts_with(':') {
+            let Some(status) = record.split_whitespace().last() else {
+                continue;
+            };
+            let Some(path) = records.nth(usize::from(status.starts_with(['R', 'C']))) else {
+                break;
+            };
+            let mut version = record.to_owned();
+            if !staged && status != "D" {
+                let Ok(meta) = fs::symlink_metadata(root.join(path)) else {
+                    continue;
+                };
+                let Some(stamp) = stamp(&meta) else { continue };
+                version.push_str(&stamp);
+            }
+            revisions.insert(path, version);
+            continue;
+        }
         let mut fields = record.splitn(3, '\t');
         let (Some(added), Some(removed), Some(path)) =
             (fields.next(), fields.next(), fields.next())
@@ -51,7 +86,11 @@ fn tracked(root: &Path, staged: bool, stats: &mut Stats) -> Result<(), String> {
                 let (Ok(added), Ok(removed)) = (added.parse(), removed.parse()) else {
                     continue;
                 };
-                Some(Lines { added, removed })
+                Some(Lines {
+                    added,
+                    removed,
+                    version: revisions.remove(path),
+                })
             }
         };
         stats.insert(format!("{prefix}{path}"), lines);
@@ -61,7 +100,7 @@ fn tracked(root: &Path, staged: bool, stats: &mut Stats) -> Result<(), String> {
 
 // Git omits untracked files from --numstat. Bound the work on each refresh and
 // avoid launching a separate Git process for every new file.
-fn untracked(root: &Path, paths: Vec<String>, stats: &mut Stats) {
+fn untracked(root: &Path, paths: Vec<String>, versions: bool, stats: &mut Stats) {
     let Ok(root) = dunce::canonicalize(root) else {
         return;
     };
@@ -115,6 +154,7 @@ fn untracked(root: &Path, paths: Vec<String>, stats: &mut Stats) {
             added: bytes.iter().filter(|&&b| b == b'\n').count() as u64
                 + u64::from(!bytes.is_empty() && !bytes.ends_with(b"\n")),
             removed: 0,
+            version: if versions { stamp(&meta) } else { None },
         });
         stats.insert(format!("-{name}"), lines);
     }
@@ -126,14 +166,16 @@ pub async fn line_stats(
     staged: bool,
     working: bool,
     new_files: Vec<String>,
+    versions: Option<bool>,
 ) -> Result<Stats, String> {
+    let versions = versions.unwrap_or_default();
     tauri::async_runtime::spawn_blocking(move || {
         std::thread::scope(|s| {
             let staged_handle = staged.then(|| {
                 let root = &root;
                 s.spawn(move || {
                     let mut map = Stats::new();
-                    tracked(root, true, &mut map)?;
+                    tracked(root, true, versions, &mut map)?;
                     Ok::<_, String>(map)
                 })
             });
@@ -141,13 +183,13 @@ pub async fn line_stats(
                 let root = &root;
                 s.spawn(move || {
                     let mut map = Stats::new();
-                    tracked(root, false, &mut map)?;
+                    tracked(root, false, versions, &mut map)?;
                     Ok::<_, String>(map)
                 })
             });
             let mut stats = Stats::new();
             if !new_files.is_empty() {
-                untracked(&root, new_files, &mut stats);
+                untracked(&root, new_files, versions, &mut stats);
             }
             if let Some(handle) = staged_handle {
                 stats.extend(handle.join().map_err(|_| "Git stats thread panicked")??);
@@ -200,30 +242,49 @@ mod tests {
         fs::write(new, "one\ntwo\nthree\nfour\nchanged\n").unwrap();
         fs::remove_file(root.join("deleted")).unwrap();
         let stats =
-            tauri::async_runtime::block_on(line_stats(root.into(), true, true, vec![])).unwrap();
+            tauri::async_runtime::block_on(line_stats(root.into(), true, true, vec![], None))
+                .unwrap();
         assert_eq!(
             stats[&format!("+{name}")],
             Some(Lines {
                 added: 1,
-                removed: 0
+                removed: 0,
+                version: None,
             })
         );
         assert_eq!(
             stats[&format!("-{name}")],
             Some(Lines {
                 added: 1,
-                removed: 2
+                removed: 2,
+                version: None,
             })
         );
         assert_eq!(
             stats["-deleted"],
             Some(Lines {
                 added: 0,
-                removed: 2
+                removed: 2,
+                version: None,
             })
         );
         assert_eq!(stats["+image"], None);
         assert_eq!(stats.len(), 4);
+        let with_versions = || {
+            tauri::async_runtime::block_on(line_stats(root.into(), true, true, vec![], Some(true)))
+                .unwrap()
+        };
+        let before = with_versions();
+        assert_eq!(before.len(), 4);
+        assert!(before[&format!("+{name}")]
+            .as_ref()
+            .unwrap()
+            .version
+            .is_some());
+        fs::write(root.join(name), "one\ntwo\nthree\nfour\nchanged again\n").unwrap();
+        let after = with_versions();
+        assert_eq!(before[&format!("+{name}")], after[&format!("+{name}")]);
+        assert_ne!(before[&format!("-{name}")], after[&format!("-{name}")]);
     }
 
     #[test]
@@ -243,19 +304,21 @@ mod tests {
         std::os::unix::fs::symlink("../outside", root.join("link")).unwrap();
         let names = ["new", "empty", "binary", "large", "../outside", "link"];
         let mut stats = Stats::new();
-        untracked(&root, names.map(str::to_owned).into(), &mut stats);
+        untracked(&root, names.map(str::to_owned).into(), false, &mut stats);
         assert_eq!(
             stats["-new"],
             Some(Lines {
                 added: 2,
-                removed: 0
+                removed: 0,
+                version: None,
             })
         );
         assert_eq!(
             stats["-empty"],
             Some(Lines {
                 added: 0,
-                removed: 0
+                removed: 0,
+                version: None,
             })
         );
         assert_eq!(stats["-binary"], None);

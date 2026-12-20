@@ -52,6 +52,7 @@ fn main() {
             git::status,
             git::stats::line_stats,
             git::diff,
+            git::hunk::toggle_hunk,
             git::markdown,
             git::toggle,
             git::publish::stage_all,

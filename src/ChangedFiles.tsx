@@ -11,6 +11,7 @@ import {
   Minus,
   Plus,
   CopyMinus,
+  CircleCheck,
 } from 'lucide-react'
 import { changeTree, fileRow } from './changeTree'
 import { parent } from './explorer'
@@ -28,6 +29,8 @@ export default observer(function ChangedFiles({
   projectTree,
   collapseAll,
   files,
+  reviewed,
+  filtered,
   selected,
   stats,
   busy,
@@ -41,6 +44,8 @@ export default observer(function ChangedFiles({
   projectTree: React.ReactNode
   collapseAll: () => void
   files: Change[]
+  reviewed: ReadonlySet<string>
+  filtered: boolean
   selected?: string
   busy: boolean
   stats?: Stats
@@ -179,6 +184,9 @@ export default observer(function ChangedFiles({
               onKeyDown={navigate}
               className="changed-files"
             >
+              {filtered && !files.length && (
+                <div className="no-results muted">No matching changes</div>
+              )}
               {sections
                 .filter((g) => g.count)
                 .map((group) => (
@@ -197,7 +205,7 @@ export default observer(function ChangedFiles({
                           <LineCounts lines={group.totals} />
                         ) : null}
                       </button>
-                      {group.count > 0 && (
+                      {!filtered && group.count > 0 && (
                         <button
                           className="stage-group"
                           disabled={busy || conflicts}
@@ -242,12 +250,16 @@ export default observer(function ChangedFiles({
                                     row.file.path
                                   }
                                 >
-                                  <img
-                                    src={fileIconUrl(row.file.path)}
-                                    alt=""
-                                    draggable="false"
-                                    className="file-icon"
-                                  />
+                                  {reviewed.has(row.key) ? (
+                                    <CircleCheck aria-label="Reviewed" className="reviewed-icon" />
+                                  ) : (
+                                    <img
+                                      src={fileIconUrl(row.file.path)}
+                                      alt=""
+                                      draggable="false"
+                                      className="file-icon"
+                                    />
+                                  )}
                                   <span className="filename">
                                     <span className="ellipsis">{basename(row.file.path)}</span>
                                     {!tree ? (

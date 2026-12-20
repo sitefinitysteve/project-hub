@@ -5,6 +5,7 @@ export interface Lines {
   added: number
   removed: number
   partial?: boolean
+  version?: string
 }
 export type Stats = Record<string, Lines | null>
 
@@ -38,10 +39,11 @@ export function changeSummary(files: Change[], stats?: Stats): ChangeSummary {
   }
 }
 
-export async function readLineStats(root: string, files: Change[]) {
+export async function readLineStats(root: string, files: Change[], versions = false) {
   if (!files.length) return
   return invoke<Stats>('line_stats', {
     root,
+    ...(versions && { versions }),
     staged: files.some((f) => f.staged),
     working: files.some((f) => !f.staged && f.status !== 'U' && f.status !== '!'),
     newFiles: files.filter((f) => f.status === 'U').map((f) => f.path),

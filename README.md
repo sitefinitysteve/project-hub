@@ -201,6 +201,20 @@ Click **Changes** directly under a project in the sidebar to inspect diffs, stag
 
 Inside **Changes**, switch the file column between **List** (flat list), **Changes by folder** (tree of changed paths, including deleted files), and **Explorer** (full project tree with ignored entries dimmed, where unchanged files open as previews and changed files open as diffs).
 
+In **Unified** or **Split**, click the stacked layers button (**Review all changes**) to scroll through all diffs together. Click a filename to return to a single file. **Full File** opens at the first edit and includes a draggable overview.
+
+Each bar in the review chart represents a staged or working-tree diff. Green extends up for additions and red extends down for deletions. Hover for exact counts or click to open the diff. Use **Filter files** to narrow the list by path, or **Largest changes first** to sort each group by lines added and removed. Filtering only changes the review view. Commit scope stays the same.
+
+| Shortcut | Action |
+|---|---|
+| `J` / `K` | Open the next or previous diff in the filtered list. |
+| `]` / `[` | Jump to the next or previous edit in a single file. |
+| `V` | Mark the current diff reviewed and open the next unreviewed one. |
+
+Use the **+** beside a line to leave a note. Click any note to edit it, or open **Review notes** and choose **Copy review** for a list with paths, line numbers and Git versions. Notes and review marks stay in memory for the current project and branch until you quit. When a diff changes, its review mark clears and notes on the earlier version remain available in **Review notes**.
+
+When a modified text file has multiple groups of edits, **Stage hunk** and **Unstage hunk** let you move one group into or out of the next commit. These actions only change the Git index. If the diff has changed since you opened it, review the refreshed version before trying again.
+
 **Staged** and **Changes** stay separate. If you stage a file and keep editing it, the file appears in both groups, and you can switch between **Staged** and **Working tree** above the diff when viewing from the tree. **Stage** and **Unstage** operate on whole files without touching working tree edits. **Stage All** includes untracked files across the repository, and **Unstage All** leaves files on disk. Resolve merge conflicts in your usual Git tools.
 
 <table>
@@ -308,7 +322,7 @@ On first launch on macOS, if `~/Library/Application Support/Project Hub/projects
 
 ## Development
 
-Project Hub is built with [Tauri](https://tauri.app/), Rust, React, and TypeScript, using [xterm.js](https://xtermjs.org/) for terminals, [diff2html](https://github.com/rtfpessoa/diff2html) for diffs, Monaco for quick edits, and Shiki for file previews.
+Project Hub is built with [Tauri](https://tauri.app/), Rust, React, and TypeScript, using [xterm.js](https://xtermjs.org/) for terminals, [Pierre Diffs](https://diffs.com/docs) for diffs, Monaco for quick edits, and Shiki for file previews.
 
 [Build and test locally](docs/development.md) · [Report a bug](https://github.com/sitefinitysteve/project-hub/issues/new) · [Prepare a release](docs/releases.md)
 

@@ -222,3 +222,81 @@ it('opens a full Explorer with ignored folders, unchanged previews and both Git 
   expect(screen.queryByRole('tree')).toBeNull()
   expect(message().value).toBe('Work in progress')
 })
+
+it('reviews both versions together and returns to the selected diff without mixing staged and working edits', async () => {
+  class Observer {
+    constructor(private callback: (entries: { isIntersecting: boolean }[]) => void) {}
+    observe() {
+      this.callback([{ isIntersecting: true }])
+    }
+    disconnect() {}
+  }
+  vi.stubGlobal('IntersectionObserver', Observer)
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  )
+  try {
+    show()
+    await screen.findByText('No text differences.')
+    const requests = () => ipc.mock.calls.filter(([cmd]) => cmd === 'diff')
+    fireEvent.click(button('Split'))
+    expect(requests()).toHaveLength(1)
+    fireEvent.click(button('Review all changes'))
+    await waitFor(() => expect(screen.getAllByText('No text differences.')).toHaveLength(2))
+    expect(
+      requests()
+        .slice(-2)
+        .map(([, args]) => args),
+    ).toEqual(
+      [true, false].map((staged) => ({
+        root: project.path,
+        file: expect.objectContaining({ path: 'README.md', staged }),
+        full: false,
+      })),
+    )
+    fireEvent.click(
+      document.querySelectorAll<HTMLButtonElement>('.review-section button[title="README.md"]')[1],
+    )
+    await screen.findByText('No text differences.')
+    expect(button('Review all changes').getAttribute('aria-pressed')).toBe('false')
+    expect(requests().at(-1)?.[1]).toEqual(
+      expect.objectContaining({ file: expect.objectContaining({ staged: false }) }),
+    )
+    fireEvent.click(button('Full File'))
+    await waitFor(() =>
+      expect(requests().at(-1)?.[1]).toEqual(expect.objectContaining({ full: true })),
+    )
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('navigates and marks reviews without intercepting typing or staging changes', async () => {
+  status = '## main\0MM README.md\0 M src/other.ts\0'
+  show()
+  await screen.findByText('No text differences.')
+  fireEvent.keyDown(message(), { key: 'v' })
+  expect(button(/0 of 3 reviewed/)).toBeTruthy()
+  fireEvent.keyDown(document, { key: 'v' })
+  await screen.findByText('No text differences.')
+  expect(button(/1 of 3 reviewed/)).toBeTruthy()
+  expect(button('Stage')).toBeTruthy()
+  fireEvent.keyDown(document, { key: 'k' })
+  await screen.findByText('No text differences.')
+  expect(button('Mark as unreviewed')).toBeTruthy()
+  const filter = screen.getByLabelText('Filter changed files')
+  fireEvent.change(filter, { target: { value: 'src other' } })
+  fireEvent.keyDown(filter, { key: 'j' })
+  expect(button(/0 of 1 reviewed/)).toBeTruthy()
+  expect(screen.queryByText('Stage All')).toBeNull()
+  fireEvent.keyDown(filter, { key: 'Enter' })
+  await screen.findByText('No text differences.')
+  expect(document.querySelector('.file-heading')?.textContent).toContain('src/other.ts')
+  expect(
+    ipc.mock.calls.some(([cmd]) => ['toggle', 'toggle_hunk', 'stage_all', 'commit'].includes(cmd)),
+  ).toBe(false)
+})

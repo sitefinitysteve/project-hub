@@ -898,12 +898,6 @@ textarea {
     display: none;
   }
 }
-.patch .d2h-diff-table td.d2h-change.d2h-del {
-  background: #412229;
-}
-.patch .d2h-diff-table td.d2h-change.d2h-ins {
-  background: #143427;
-}
 
 .panes {
   display: flex;

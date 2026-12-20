@@ -1,3 +1,4 @@
+pub mod hunk;
 pub mod publish;
 pub mod stats;
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -10,7 +11,7 @@ use std::{
 
 pub const PREVIEW_LIMIT: u64 = 512 * 1024;
 
-fn run_bytes(dir: &Path, args: &[&str], diff: bool) -> Result<(Vec<u8>, bool), String> {
+fn git_command(dir: &Path) -> Command {
     #[cfg(windows)]
     let mut cmd = Command::new("git.exe");
     #[cfg(not(windows))]
@@ -28,13 +29,17 @@ fn run_bytes(dir: &Path, args: &[&str], diff: bool) -> Result<(Vec<u8>, bool), S
     ] {
         cmd.env_remove(key);
     }
-    let mut child = cmd
-        .current_dir(dir)
+    cmd.current_dir(dir)
         .args(["--no-pager", "--no-optional-locks", "--literal-pathspecs"])
-        .args(args)
         .env("LC_ALL", "C")
         .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
+        .stdin(Stdio::null());
+    cmd
+}
+
+fn run_bytes(dir: &Path, args: &[&str], diff: bool) -> Result<(Vec<u8>, bool), String> {
+    let mut child = git_command(dir)
+        .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

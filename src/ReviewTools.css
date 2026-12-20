@@ -1,0 +1,289 @@
+.review-tools,
+.change-filter,
+.change-filter label,
+.review-notes header {
+  display: flex;
+  align-items: center;
+}
+.review-tools {
+  height: 38px;
+  flex: none;
+  gap: 3px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--edge);
+  background: var(--bar);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.review-tools button,
+.review-toggle,
+.change-filter button {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 4px 5px;
+  gap: 5px;
+}
+.review-progress:not(:disabled) svg,
+.review-toggle[aria-pressed='true'],
+.reviewed-icon,
+.change-filter button[aria-pressed='true'] {
+  color: var(--mint);
+}
+.review-progress:disabled {
+  color: var(--mint);
+}
+.review-tools .notes-button {
+  border-left: 1px solid var(--edge);
+  padding-left: 10px;
+  border-radius: 0 5px 5px 0;
+}
+.change-map {
+  flex: 1;
+  min-width: 0;
+  margin-inline: 6px 9px;
+  position: relative;
+}
+.change-bars {
+  display: flex;
+  height: 30px;
+  align-items: stretch;
+  background: linear-gradient(transparent 14px, var(--edge) 14px 15px, transparent 15px);
+}
+.change-bars:has(button:nth-child(-n + 6):last-child) {
+  gap: 3px;
+  background: none;
+}
+
+.change-bars button {
+  flex: 1 1 0;
+  position: relative;
+  padding: 0;
+  min-width: 0;
+  border-radius: 3px;
+}
+.change-bars i {
+  position: absolute;
+  width: min(83%, 70px);
+  bottom: 52%;
+  border-radius: 2px 2px 0 0;
+  background: #60d6a0;
+  pointer-events: none;
+}
+.change-bars i + i {
+  bottom: auto;
+  top: 52%;
+  border-radius: 0 0 2px 2px;
+  background: #ff7f90;
+}
+.change-bars i.unknown {
+  height: 3px;
+  bottom: 45%;
+  border-radius: 2px;
+  background: #828b99;
+}
+.change-bars button[data-reviewed='true'] i {
+  opacity: 0.27;
+}
+.change-bars button[aria-current='true'] {
+  background: #ffffff12;
+  box-shadow: inset 0 0 0 1px #ffffff42;
+}
+.change-bars button:hover:enabled {
+  background: #ffffff20;
+}
+.map-detail {
+  position: absolute;
+  top: calc(100% + 4px);
+  z-index: 5;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  width: max-content;
+  max-width: min(440px, 100%);
+  padding: 8px 10px;
+  background: #262c34;
+  border: 1px solid var(--edge);
+  box-shadow: 0 4px 16px #0006;
+  border-radius: 7px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.change-filter {
+  margin: 2px 10px 4px;
+  min-height: 28px;
+  gap: 3px;
+  color: var(--muted);
+}
+.change-filter label {
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  background: #ffffff06;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--edge);
+}
+.change-filter label:focus-within {
+  border-color: var(--mint);
+}
+.change-filter input {
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  font-size: 12px;
+  color: #e4e7eb;
+  width: 100%;
+}
+.change-filter svg {
+  width: 13px;
+  height: 13px;
+}
+.no-results {
+  padding: 12px;
+}
+.review-body {
+  container-type: inline-size;
+}
+.review-toggle {
+  flex-shrink: 0;
+}
+@container (max-width:590px) {
+  .review-toggle span {
+    display: none;
+  }
+  .file-heading {
+    gap: 4px;
+    padding: 0 7px;
+  }
+}
+@container (max-width:430px) {
+  .review-section .counts {
+    display: none;
+  }
+  .file-heading .segments button {
+    padding-inline: 4px;
+    font-size: 11px;
+  }
+}
+.patch .inline-note {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  align-items: baseline;
+  white-space: pre-wrap;
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
+  border-radius: 0;
+  background: #66deb910;
+  color: #caf5eb;
+  font:
+    12px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
+.inline-note svg {
+  color: var(--mint);
+  align-self: flex-start;
+}
+.review-notes {
+  width: min(460px, 90vw);
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  box-shadow: 0 18px 80px #0008;
+  padding: 16px;
+}
+.review-notes::backdrop {
+  background: #07090c8c;
+}
+.review-notes header {
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.review-notes header > svg {
+  color: var(--mint);
+}
+.review-notes footer {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  border: 0;
+  height: auto;
+  gap: 6px;
+  margin-top: 14px;
+}
+.review-notes small {
+  overflow-wrap: anywhere;
+}
+.review-notes textarea {
+  width: 100%;
+  margin-top: 10px;
+}
+.review-notes .copy-source {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+}
+.review-notes p {
+  color: var(--muted);
+  line-height: 1.6;
+}
+.note-list {
+  max-height: 50vh;
+  overflow: auto;
+}
+.note-list button {
+  display: block;
+  width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+  padding: 10px;
+  line-height: 1.55;
+  border-bottom: 1px solid var(--edge);
+}
+.note-list small {
+  display: block;
+  color: var(--mint);
+  margin-bottom: 4px;
+}
+.edit-navigation:not(:empty) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding-right: 9px;
+  border-right: 1px solid var(--edge);
+  font-variant-numeric: tabular-nums;
+}
+.edit-navigation button {
+  padding: 3px;
+}
+
+.change-bars button:has(span) {
+  container-type: inline-size;
+}
+.change-bars span {
+  display: none;
+}
+@container (min-width: 105px) {
+  .change-bars button:has(span) i {
+    width: 24px;
+    left: 8px;
+  }
+  .change-bars span {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 0 8px 0 40px;
+    font-size: 11px;
+    pointer-events: none;
+  }
+}

@@ -69,6 +69,6 @@ npm run dev
 
 For CLI or MCP development, build the companion executable with `cargo build --locked --manifest-path src-tauri/Cargo.toml --bin ph`. Run `src-tauri/target/debug/ph` (or `ph.exe`) with the same `PROJECT_HUB_TEST_CONFIG` environment variable as the debug app. Enable access only for your temporary project in **Settings → AI Agents**. Try `ph projects --json` or connect an MCP client to `ph mcp`.
 
-The [React interface](../src/) uses [xterm.js](https://xtermjs.org/) for terminals and [diff2html](https://github.com/rtfpessoa/diff2html) for diffs. The [Rust backend](../src-tauri/src/) manages processes, file watching, settings, and Git. Tauri uses the system webview.
+The [React interface](../src/) uses [xterm.js](https://xtermjs.org/) for terminals and [Pierre Diffs](https://diffs.com/docs) for diffs. The [Rust backend](../src-tauri/src/) manages processes, file watching, settings, and Git. Tauri uses the system webview.
 
 See [Preparing a release](releases.md) for packaging and publishing.

@@ -67,3 +67,7 @@
     display: none;
   }
 }
+.changes-heading > button[aria-pressed='true'] {
+  color: var(--mint);
+  background: #66deb915;
+}

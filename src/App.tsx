@@ -254,7 +254,8 @@ export default observer(function App() {
   const { usage, refresh: refreshBuilds } = builds
   const { selectedId: buildId, refreshing: refreshingBuilds } = builds.state
   const buildProject = projects.find((p) => p.id === buildId)
-  const { summaries, updateSummary, refreshPath } = sidebar
+  const { summaries, updateSummary, refreshPath, prefetch, schedulePrefetch, cancelPrefetch } =
+    sidebar
   const project = workspace.project.get()
   const command = workspace.command.get()
   const commands = workspace.commands.get()
@@ -339,6 +340,20 @@ export default observer(function App() {
                   disabled={reordering}
                   title={p.path}
                   aria-expanded={expanded}
+                  onPointerEnter={() => {
+                    if (!expanded && !reordering) {
+                      schedulePrefetch(p.path)
+                      void import('./Changes')
+                    }
+                  }}
+                  onPointerLeave={() => cancelPrefetch(p.path)}
+                  onPointerDown={() => {
+                    if (!expanded && !reordering) prefetch(p.path)
+                  }}
+                  onFocus={() => {
+                    if (!expanded && !reordering) schedulePrefetch(p.path)
+                  }}
+                  onBlur={() => cancelPrefetch(p.path)}
                   onClick={() => toggleProject(p.id)}
                 >
                   {!reordering ? expanded ? <ChevronDown /> : <ChevronRight /> : null}

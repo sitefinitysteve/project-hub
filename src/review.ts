@@ -2,6 +2,7 @@ import { computed, observable, reaction, runInAction } from 'mobx'
 import { invoke } from '@tauri-apps/api/core'
 import { parseStatus, type Project, type Change } from './model'
 import { changeSummary, readLineStats, type Stats, type ChangeSummary } from './gitStats'
+import { reviewBook } from './reviewBook'
 import { savedDiffView } from './configuration'
 import type { Preview } from './Patch'
 export type Target = { remote: string; publish: boolean }
@@ -29,6 +30,7 @@ export function createReview(
       problem: '',
       ready: false,
       mode: savedDiffView(),
+      reviewingAll: false,
       view: 'Diff' as View,
       source: undefined as string | undefined,
       readError: '',
@@ -44,6 +46,7 @@ export function createReview(
   )
   const actions = active.get(project) ?? actionState()
   active.set(project, actions)
+  const book = computed(() => reviewBook(project, state.root, state.branch))
   const current = computed(() => state.files.find((f) => f.key === state.selected))
   const markdown = computed(() => /\.(md|markdown|mdown|mkd)$/i.test(current.get()?.path ?? ''))
   const reading = computed(() => markdown.get() && state.view !== 'Diff')
@@ -87,8 +90,9 @@ export function createReview(
     seq = 0,
     previewSeq = 0
   async function refreshStats(n: number, dir: string, changes: Change[]) {
-    const next = await readLineStats(dir, changes)
+    const next = await readLineStats(dir, changes, true)
     if (n !== seq) return
+    book.get().reconcile(changes, next)
     state.stats = next
     onSummary(project.path, changeSummary(changes, next))
   }
@@ -107,6 +111,7 @@ export function createReview(
       runInAction(() => {
         state.status = data
         if (state.branch !== repo.branch || state.root !== dir) {
+          state.stats = undefined
           state.target = undefined
           state.targetError = 'Checking the push destination…'
           if (actions.branch !== repo.branch) dismiss()
@@ -115,6 +120,7 @@ export function createReview(
         state.branch = repo.branch
         state.root = dir
         state.files = repo.files
+        if (!repo.files.length) state.reviewingAll = false
         state.ahead = repo.ahead
         state.unborn = repo.unborn
         if (state.branch === 'Detached HEAD') {
@@ -151,6 +157,7 @@ export function createReview(
   }
   async function refreshPreview() {
     const n = ++previewSeq
+    if (state.reviewingAll) return
     const dir = state.root
     const file = current.get()
     try {
@@ -173,7 +180,9 @@ export function createReview(
         if (n === previewSeq) state.readError = ''
         if (
           n === previewSeq &&
-          (state.patch?.text !== next.text || state.patch.compact !== next.compact)
+          (state.patch?.text !== next.text ||
+            state.patch.compact !== next.compact ||
+            state.patch.truncated !== next.truncated)
         )
           state.patch = next
       }
@@ -182,7 +191,8 @@ export function createReview(
     }
   }
   function choose(f: Change) {
-    if (current.get()?.key !== f.key) {
+    if (state.reviewingAll || current.get()?.key !== f.key) {
+      state.reviewingAll = false
       state.selected = f.key
       clearPreview()
       void refreshPreview()
@@ -213,6 +223,11 @@ export function createReview(
         clearPreview()
       }
     })
+  }
+  function toggleHunk(file: Change, expected: string, index: number) {
+    return perform('stage', () =>
+      invoke<void>('toggle_hunk', { root: state.root, file, expected, index }),
+    )
   }
   function stageAll(unstage: boolean) {
     return perform('stage', async () => {
@@ -267,9 +282,18 @@ export function createReview(
     clearPreview()
     void refreshPreview()
   }
+  function toggleReviewAll() {
+    state.reviewingAll = !state.reviewingAll
+    state.view = 'Diff'
+    clearPreview()
+    void refreshPreview()
+  }
   function switchMode(next: string) {
+    const reload = state.mode === 'Full File' || next === 'Full File'
+    if (next === 'Full File') state.reviewingAll = false
     state.mode = next
     localStorage.setItem('view', next)
+    if (!reload) return
     state.patch = undefined
     void refreshPreview()
   }
@@ -298,6 +322,7 @@ export function createReview(
   return {
     state,
     actions,
+    book,
     current,
     markdown,
     reading,
@@ -305,6 +330,8 @@ export function createReview(
     start,
     choose,
     toggle,
+    toggleHunk,
+    toggleReviewAll,
     stageAll,
     switchView,
     switchMode,

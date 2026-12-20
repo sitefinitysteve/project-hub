@@ -1,8 +1,20 @@
+import { ReviewNotes, ReviewToggle, ReviewTools } from './ReviewTools'
+import { reviewFiles } from './reviewBook'
 import clsx from 'clsx'
 import { observer } from 'mobx-react-lite'
 import { createElement } from 'react'
 import './Changes.css'
-import { GitBranch, RefreshCw, ChevronRight, Columns2, Rows3, PanelRight } from 'lucide-react'
+import {
+  GitBranch,
+  RefreshCw,
+  ChevronRight,
+  Columns2,
+  Rows3,
+  PanelRight,
+  Layers,
+  Search,
+  ArrowDownWideNarrow,
+} from 'lucide-react'
 import ChangedFiles, { type FileView } from './ChangedFiles'
 import ExplorerTree from './ExplorerTree'
 import ExplorerPreview from './ExplorerPreview'
@@ -19,6 +31,7 @@ import type { ProjectView } from './workspace'
 import { createReview, documentViews } from './review'
 import CommitForm from './CommitForm'
 const Markdown = lazy(() => import('./Markdown'))
+const AllPatches = lazy(() => import('./AllPatches'))
 const Patch = lazy(() => import('./Patch'))
 
 export default observer(function Changes({
@@ -36,6 +49,9 @@ export default observer(function Changes({
     const saved = localStorage.getItem('changesFileView')
     return saved === 'tree' || saved === 'folders' ? saved : 'list'
   })
+  const [navigation, setNavigation] = useState<HTMLSpanElement | null>(null)
+  const [filter, setFilter] = useState('')
+  const [largest, setLargest] = useState(false)
   const tree = fileView === 'tree'
   const explorer = useExplorer(project, tree)
   const { prefix, selected: previewPath } = explorer.state
@@ -60,6 +76,7 @@ export default observer(function Changes({
     view,
     problem,
     ready,
+    reviewingAll,
     source,
     readError,
     patch,
@@ -70,7 +87,19 @@ export default observer(function Changes({
   } = state
   const { notice, failure, pending } = review.actions
   const busy = !!pending
-  const current = previewing ? undefined : review.current.get()
+  const selected = previewing || reviewingAll ? undefined : review.current.get()
+  const book = review.book.get()
+  const reviewed = new Set(book.reviewed.keys())
+  const query = tree ? '' : filter.trim()
+  const visible = useMemo(
+    () => reviewFiles(files, query, fileView === 'list' && largest, stats),
+    [files, query, fileView, largest, stats],
+  )
+  const current = query && selected && !visible.includes(selected) ? undefined : selected
+  const mark =
+    current && patch && !patch.truncated && !readError
+      ? () => book.toggle(current, patch.text, stats)
+      : undefined
   const selectedPath = current?.path.startsWith(prefix) ? current.path.slice(prefix.length) : ''
   const other =
     tree && current
@@ -83,10 +112,13 @@ export default observer(function Changes({
     if (change) {
       void explorer.preview('')
       review.choose(change)
-    } else void explorer.preview(path)
+    } else {
+      if (reviewingAll) review.toggleReviewAll()
+      void explorer.preview(path)
+    }
   }
   const markdown = review.markdown.get()
-  const reading = review.reading.get()
+  const reading = !!current && review.reading.get()
   const summary = useMemo(() => changeSummary(files, stats), [files, stats])
   const { stagedCount, untrackedCount, hasConflicts } = useMemo(() => {
     let stagedCount = 0
@@ -145,6 +177,18 @@ export default observer(function Changes({
             <LineCounts lines={summary.lines} />
           </div>
         ) : null}
+        {!previewing &&
+          !reading &&
+          (reviewingAll || (files.length > 1 && mode !== 'Full File')) && (
+            <button
+              title="Review all changes"
+              aria-label="Review all changes"
+              aria-pressed={reviewingAll}
+              onClick={review.toggleReviewAll}
+            >
+              <Layers />
+            </button>
+          )}
         {!previewing && !reading ? (
           <div className="segments">
             {diffModes.map((m, i) => (
@@ -174,6 +218,17 @@ export default observer(function Changes({
           </button>
         </div>
       )}
+      <ReviewNotes book={book} />
+      {ready && !problem && !previewing && !reading && files.length > 0 && (
+        <ReviewTools
+          files={visible}
+          current={current}
+          stats={stats}
+          book={book}
+          choose={review.choose}
+          mark={mark}
+        />
+      )}
       {problem ? (
         <div className="empty">{problem}</div>
       ) : !ready ? (
@@ -196,7 +251,9 @@ export default observer(function Changes({
                   />
                 ) : null
               }
-              files={files}
+              files={visible}
+              reviewed={reviewed}
+              filtered={!!query}
               selected={current?.key}
               stats={stats}
               busy={busy}
@@ -217,6 +274,49 @@ export default observer(function Changes({
                 targetError={targetError}
                 onCommit={review.submit}
               />
+              {!tree && (files.length > 1 || filter) && (
+                <div className="change-filter">
+                  <label>
+                    <Search />
+                    <input
+                      type="text"
+                      aria-label="Filter changed files"
+                      placeholder="Filter files…"
+                      value={filter}
+                      onChange={(e) => setFilter(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          setFilter('')
+                          e.currentTarget.blur()
+                        }
+                        if (e.key === 'Enter' && visible[0]) {
+                          review.choose(visible[0])
+                          e.currentTarget.blur()
+                        }
+                      }}
+                    />
+                  </label>
+                  {filter && (
+                    <button
+                      title="Clear file filter"
+                      aria-label="Clear file filter"
+                      onClick={() => setFilter('')}
+                    >
+                      <X />
+                    </button>
+                  )}
+                  {fileView === 'list' && (
+                    <button
+                      aria-pressed={largest}
+                      title="Largest changes first"
+                      aria-label="Largest changes first"
+                      onClick={() => setLargest(!largest)}
+                    >
+                      <ArrowDownWideNarrow />
+                    </button>
+                  )}
+                </div>
+              )}
             </ChangedFiles>
           </div>
           <div
@@ -233,6 +333,23 @@ export default observer(function Changes({
                 text={explorer.state.text}
                 readError={explorer.state.readError}
               />
+            </div>
+          ) : reviewingAll ? (
+            <div className="review-body">
+              {!visible.length && <div className="empty">No diffs match the file filter.</div>}
+              <Suspense fallback={<div className="empty">Loading diffs…</div>}>
+                <AllPatches
+                  root={root}
+                  mode={mode}
+                  files={visible}
+                  stats={stats}
+                  book={book}
+                  busy={busy}
+                  onHunk={review.toggleHunk}
+                  onChoose={review.choose}
+                  onToggle={review.toggle}
+                />
+              </Suspense>
             </div>
           ) : current ? (
             <div className="review-body">
@@ -269,6 +386,14 @@ export default observer(function Changes({
                     ))}
                   </div>
                 ) : null}
+                {!reading && (
+                  <ReviewToggle
+                    book={book}
+                    file={current}
+                    disabled={!mark}
+                    toggle={() => mark?.()}
+                  />
+                )}
                 <button
                   disabled={busy || current.status === '!'}
                   onClick={() => review.toggle(current)}
@@ -302,18 +427,43 @@ export default observer(function Changes({
                 <div className="empty">{readError}</div>
               ) : patch ? (
                 <Suspense fallback={<div className="empty">Loading diff…</div>}>
-                  <Patch key={current.key + mode} patch={patch} mode={mode} />
+                  <Patch
+                    key={current.key + mode}
+                    patch={patch}
+                    navigation={navigation}
+                    book={book}
+                    mode={mode}
+                    file={current}
+                    busy={busy}
+                    onHunk={review.toggleHunk}
+                  />
                 </Suspense>
               ) : null}
             </div>
           ) : (
-            <div className="empty">Working tree clean</div>
+            <div className="empty">
+              {!files.length
+                ? 'Working tree clean'
+                : visible.length
+                  ? 'Select a matching file or press Enter in the filter.'
+                  : 'No diffs match the file filter.'}
+            </div>
           )}
         </div>
       )}
       <footer>
-        <span className="ellipsis">{root || project.path}</span>
+        <span className="ellipsis">
+          {query
+            ? 'Filter applies to review only. Commits include all staged changes.'
+            : root || project.path}
+        </span>
         <span className="spacer" />
+        {!files.length && book.notes.size > 0 && (
+          <button onClick={() => (book.dialog.value = 'summary')}>
+            Review notes ({book.notes.size})
+          </button>
+        )}
+        <span ref={setNavigation} className="edit-navigation" />
         {current ? (current.staged ? 'Staged' : 'Working tree') : ''}
       </footer>
     </>

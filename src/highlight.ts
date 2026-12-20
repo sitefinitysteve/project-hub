@@ -134,7 +134,8 @@ export async function highlight(path: string, source: string) {
     lang,
     theme: 'dark-plus',
     tokenizeMaxLineLength: 4096,
-    tokenizeTimeLimit: 50,
+    // First-use grammar compilation can exhaust the line budget on a short preview.
+    tokenizeTimeLimit: source.length <= 1024 ? 200 : 50,
   })
   // Slice the original text so line endings, empty lines and copied text stay intact.
   const tokens: Token[] = []

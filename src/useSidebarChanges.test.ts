@@ -104,3 +104,54 @@ it('refreshes only the saved Explorer project without waiting for the timer', as
   expect(ipc).toHaveBeenCalledWith('status', { path: '/one' })
   expect(summaries.get('/one')?.lines?.added).toBe(1)
 })
+
+it('prefetches collapsed projects on hover intent and reuses cached or in-flight results on expand', async () => {
+  const state = observable({ paths: [] as string[] })
+  const { summaries, schedulePrefetch, cancelPrefetch, prefetch } = start(
+    () => state.paths,
+    () => undefined,
+  )
+  await vi.advanceTimersByTimeAsync(0)
+  expect(ipc).not.toHaveBeenCalled()
+
+  // Brief hover across a project should not trigger a Git scan.
+  schedulePrefetch('/hover')
+  await vi.advanceTimersByTimeAsync(40)
+  cancelPrefetch('/hover')
+  await vi.advanceTimersByTimeAsync(100)
+  expect(ipc).not.toHaveBeenCalled()
+
+  // Hovering past the intent threshold prefetches status + line_stats before click.
+  ipc.mockResolvedValueOnce(['/hover', '## main\0 M app.ts\0']).mockResolvedValueOnce({
+    '-app.ts': { added: 160, removed: 143 },
+  })
+  schedulePrefetch('/hover')
+  await vi.advanceTimersByTimeAsync(75)
+  expect(ipc).toHaveBeenCalledTimes(2)
+  expect(summaries.has('/hover')).toBe(false)
+
+  // Expanding populates summaries immediately with zero additional IPC calls.
+  runInAction(() => {
+    state.paths = ['/hover']
+  })
+  expect(summaries.get('/hover')).toEqual({
+    files: 1,
+    lines: { added: 160, removed: 143, partial: false },
+  })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(ipc).toHaveBeenCalledTimes(2)
+
+  // Expanding while a prefetch is still in-flight reuses the in-flight scan.
+  let finish!: (value: unknown) => void
+  ipc
+    .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
+    .mockResolvedValueOnce({ '-new.ts': { added: 4, removed: 0 } })
+  prefetch('/inflight')
+  runInAction(() => {
+    state.paths = ['/hover', '/inflight']
+  })
+  finish(['/inflight', '## main\0?? new.ts\0'])
+  await vi.advanceTimersByTimeAsync(0)
+  expect(ipc).toHaveBeenCalledTimes(4)
+  expect(summaries.get('/inflight')?.lines?.added).toBe(4)
+})
