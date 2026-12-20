@@ -31,6 +31,9 @@ enum Palette {
         }.keyboardShortcut("n").disabled(hub.current == nil)
       }
       CommandMenu("Project") {
+        Button("Import Scripts…") {
+          if let project = hub.current { hub.showScripts(project) }
+        }.keyboardShortcut("i", modifiers: [.command, .shift]).disabled(hub.current == nil)
         Button("Show Changes") {
           if let project = hub.current { hub.selection = .changes(project.id) }
         }.keyboardShortcut("g", modifiers: [.command, .shift]).disabled(hub.current == nil)

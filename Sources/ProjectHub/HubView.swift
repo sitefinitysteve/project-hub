@@ -37,6 +37,9 @@ struct HubView: View {
         .shadow(radius: 8).padding(18).padding(.bottom, 30)
       }
     }
+    .sheet(item: $hub.importer) { request in
+      ScriptPicker(hub: hub, request: request)
+    }
     .sheet(item: $hub.editor) { draft in
       CommandForm(project: draft.project, command: draft.command, hub: hub)
     }
@@ -178,13 +181,15 @@ struct ProjectRows: View {
           ToolButton("plus", "Add Command") { hub.edit(project) }
           Menu {
             Button("Add Command…") { hub.edit(project) }
+            Button("Import Scripts…") { hub.showScripts(project) }
+            Divider()
             Button("Choose Icon…") { hub.chooseIcon(project) }
             if project.iconPath != nil {
               Button("Use Automatic Icon") { hub.chooseIcon(project, reset: true) }
             }
             Button("Show in Finder") { NSWorkspace.shared.open(URL(filePath: project.path)) }
             Divider()
-            Button("Remove Project…", role: .destructive) { hub.remove(project) }
+            Button("Remove Project from List…") { hub.remove(project) }
           } label: {
             Image(systemName: "ellipsis").frame(width: 20, height: 22)
           }
@@ -197,6 +202,15 @@ struct ProjectRows: View {
             }
           }
           if project.commands.isEmpty {
+            Button {
+              hub.showScripts(project)
+            } label: {
+              Label("Import Scripts…", systemImage: "square.and.arrow.down").foregroundStyle(
+                Palette.accent
+              )
+              .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 26)
+              .frame(height: 30).contentShape(Rectangle())
+            }
             Button {
               hub.edit(project)
             } label: {
@@ -273,7 +287,7 @@ struct CommandRow: View {
       Button(session.state.active ? "Stop" : "Run") { hub.run(command, in: project) }
       Button("Edit Command…") { hub.edit(project, command) }.disabled(session.state.active)
       Divider()
-      Button("Remove Command…", role: .destructive) { hub.remove(project, command: command) }
+      Button("Remove Command from List…") { hub.remove(project, command: command) }
         .disabled(session.state.active)
     }
   }

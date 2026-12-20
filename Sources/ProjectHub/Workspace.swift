@@ -53,6 +53,8 @@ enum Selection: Hashable {
   var selection: Selection?
   var collapsed = Set<UUID>()
   var editor: Editor?
+  var importer: ImportRequest?
+  private var discovery: Task<Void, Never>?
   var error: String?
   var filter = ""
   var banner: String?
@@ -165,12 +167,54 @@ enum Selection: Hashable {
       if !updated.contains(project) { updated.append(project) }
       first = first ?? project
     }
+    let newProjects = updated.dropFirst(projects.count)
     guard let first, save(updated) else { return }
     filter = ""
     select(first)
+    guard !newProjects.isEmpty else { return }
+    discovery?.cancel()
+    let targets = newProjects.map { (id: $0.id, path: $0.path) }
+    discovery = Task { [weak self] in
+      let catalog = await ScriptCatalog.scan(targets)
+      guard !Task.isCancelled, !catalog.sources.isEmpty, let self,
+        editor == nil, importer == nil
+      else { return }
+      importer = ImportRequest(targets: targets, catalog: catalog)
+    }
+  }
+
+  func showScripts(_ project: Project) {
+    discovery?.cancel()
+    importer = ImportRequest(project)
+  }
+
+  @discardableResult
+  func importScripts(_ catalog: ScriptCatalog, selected: Set<UUID>) -> Bool {
+    var updated = projects
+    var added = [(project: UUID, command: UUID)]()
+    for source in catalog.sources {
+      guard let index = updated.firstIndex(where: { $0.id == source.projectID }) else { continue }
+      for script in source.scripts where selected.contains(script.id) {
+        guard !source.isSaved(script, in: updated[index]) else { continue }
+        let text = source.runner.command(script.name)
+        let name = source.directory.isEmpty ? text : "\(text) · \(source.directory)"
+        let command = CommandSpec(name: name, script: text, directory: source.directory)
+        updated[index].commands.append(command)
+        added.append((source.projectID, command.id))
+      }
+    }
+    guard let first = added.first, save(updated) else { return false }
+    for item in added {
+      sessions[item.command] = makeSession()
+      collapsed.remove(item.project)
+    }
+    filter = ""
+    selection = .console(first.command)
+    return true
   }
 
   func edit(_ project: Project, _ command: CommandSpec = CommandSpec()) {
+    discovery?.cancel()
     editor = Editor(project: project, command: command)
   }
 
@@ -193,31 +237,39 @@ enum Selection: Hashable {
   }
 
   func remove(_ project: Project, command: CommandSpec? = nil) {
-    let affected = command.map { [$0] } ?? project.commands
+    let alert = NSAlert()
+    alert.messageText = "Remove “\(command?.name ?? project.name)” from Project Hub?"
+    alert.informativeText =
+      command == nil
+      ? "Only the sidebar entry and its saved commands will be removed. Your folder and all project files will stay in place."
+      : "Only the saved command and its output will be removed. Your project files and scripts will stay in place."
+    alert.addButton(withTitle: "Cancel")
+    alert.addButton(withTitle: "Remove from List")
+    guard alert.runModal() == .alertSecondButtonReturn else { return }
+    removeFromList(projectID: project.id, commandID: command?.id)
+  }
+
+  // Removal only updates Project Hub's local list. Never run a command or
+  // perform filesystem operations on a project path here.
+  func removeFromList(projectID: UUID, commandID: UUID? = nil) {
+    var updated = projects
+    guard let i = updated.firstIndex(where: { $0.id == projectID }) else { return }
+    let affected = updated[i].commands.filter { commandID == nil || commandID == $0.id }
     guard !affected.contains(where: { sessions[$0.id]?.state.active == true }) else {
       error = "Stop running commands before removing them."
       return
     }
-    let alert = NSAlert()
-    alert.messageText = "Remove “\(command?.name ?? project.name)”?"
-    alert.informativeText =
-      command == nil
-      ? "This removes the project and its saved commands from Project Hub. Files on disk stay in place."
-      : "This removes the saved command and its terminal output."
-    alert.addButton(withTitle: "Remove").hasDestructiveAction = true
-    alert.addButton(withTitle: "Cancel")
-    guard alert.runModal() == .alertFirstButtonReturn else { return }
-    var updated = projects
-    if let command, let i = updated.firstIndex(where: { $0.id == project.id }) {
-      updated[i].commands.removeAll { $0.id == command.id }
+    if let commandID {
+      updated[i].commands.removeAll { $0.id == commandID }
     } else {
-      updated.removeAll { $0.id == project.id }
+      updated.remove(at: i)
     }
+    discovery?.cancel()
     guard save(updated) else { return }
     for item in affected { sessions[item.id] = nil }
     if current == nil {
       selection = nil
-      if let next = projects.first(where: { $0.id == project.id }) ?? projects.first {
+      if let next = projects.first(where: { $0.id == projectID }) ?? projects.first {
         select(next)
       }
     }
