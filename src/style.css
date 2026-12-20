@@ -384,9 +384,12 @@ button.primary:disabled {
   color: #777f89;
   margin-right: 5px;
 }
+.quick,
+.restart {
+  color: #b1b8c1;
+}
 .quick {
   display: none;
-  color: #b1b8c1;
 }
 .quick.active,
 .row:hover .quick,

@@ -447,6 +447,15 @@ onMounted(async () => {
                 }}</span>
               </button>
               <button
+                v-if="sessions.get(c.id)?.phase === 'Running'"
+                class="restart"
+                title="Restart"
+                :aria-label="'Restart ' + c.name"
+                @click="run(c.id, true)"
+              >
+                <RotateCw />
+              </button>
+              <button
                 class="quick"
                 :class="{ active: sessions.get(c.id)?.active }"
                 :title="sessions.get(c.id)?.active ? 'Stop' : 'Run'"
