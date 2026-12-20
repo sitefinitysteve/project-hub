@@ -522,13 +522,8 @@ onMounted(async () => {
       @click="menu = undefined"
     >
       <template v-if="menu.command">
-        <button
-          v-if="command && project === menu.project && !layout?.has(menu.command.id)"
-          @click="select(menu.project, menu.command.id, true)"
-        >
-          <Columns2 />Open Beside
-        </button>
         <button @click="run(menu.command.id)">
+          <component :is="sessions.get(menu.command.id)?.active ? Square : Play" />
           {{ sessions.get(menu.command.id)?.active ? 'Stop' : 'Run' }}
         </button>
         <button
@@ -536,6 +531,12 @@ onMounted(async () => {
           @click="editor = { project: menu.project, mode: 'edit', command: menu.command }"
         >
           <SquarePen />Edit Command…
+        </button>
+        <button
+          v-if="command && project === menu.project && !layout?.has(menu.command.id)"
+          @click="select(menu.project, menu.command.id, true)"
+        >
+          <Columns2 />Open Beside
         </button>
       </template>
       <template v-else>

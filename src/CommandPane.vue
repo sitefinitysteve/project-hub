@@ -69,7 +69,7 @@ function choose(e: Event) {
   >
     <header class="heading" data-tauri-drag-region>
       <span class="muted ellipsis" :title="project.path">{{ title(project) }}</span><ChevronRight />
-      <b class="ellipsis" :title="command.name">{{ command.name }}</b>
+      <b class="ellipsis" :title="command.name + ' · ' + command.script">{{ command.name }}</b>
       <div class="spacer" data-tauri-drag-region />
       <label
         v-if="choices.length"
@@ -118,16 +118,6 @@ function choose(e: Event) {
         <X />
       </button>
     </header>
-    <div class="scriptbar">
-      <ChevronRight /><code class="ellipsis" :title="command.script">{{ command.script }}</code>
-      <span class="spacer" /><button
-        v-if="session.term"
-        title="Clear scrollback"
-        @click="session.term.clear()"
-      >
-        <Eraser />
-      </button>
-    </div>
     <div class="console" ref="host" v-show="session.term" @click="session.term?.focus()"></div>
     <div v-if="!session.term" class="empty">
       <Terminal />
@@ -140,6 +130,14 @@ function choose(e: Event) {
       <span class="spacer" /><small class="ellipsis" :title="command.directory || project.path">{{
         command.directory || project.path
       }}</small>
+      <button
+        v-if="session.term"
+        title="Clear scrollback"
+        aria-label="Clear scrollback"
+        @click="session.term.clear()"
+      >
+        <Eraser />
+      </button>
     </footer>
   </section>
 </template>

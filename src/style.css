@@ -157,7 +157,6 @@ main,
 }
 .brand,
 .heading,
-.scriptbar,
 footer,
 .file-heading,
 .inline,
@@ -184,8 +183,7 @@ footer,
   padding-left: 20px;
 }
 .heading,
-.file-heading,
-.scriptbar {
+.file-heading {
   background: var(--bar);
   padding: 0 14px;
   border-bottom: 1px solid var(--edge);
@@ -202,7 +200,6 @@ footer,
   font-weight: 600;
 }
 .heading > svg,
-.scriptbar button,
 .project > button:not(:first-child) {
   color: var(--muted);
 }
@@ -258,22 +255,10 @@ button.primary:disabled {
   width: 12px;
   fill: currentColor;
 }
-.scriptbar,
 .file-heading {
   height: 38px;
   flex: none;
   background: #131519;
-}
-.scriptbar {
-  color: var(--muted);
-  font-size: 12px;
-}
-.scriptbar > svg {
-  color: var(--mint);
-  stroke-width: 3;
-}
-.scriptbar code {
-  user-select: text;
 }
 .console {
   padding: 10px 4px 7px 14px;
