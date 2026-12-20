@@ -91,6 +91,7 @@ it('does not clean active projects, cancelled confirmations or external-only out
 it('cleans only the selected Node install in a mixed project and refreshes', async () => {
   const node = {
     kind: 'node' as const,
+    revision: 'original',
     path: '/app/web/node_modules',
     bytes: 500_000_000,
     blocked: null,
@@ -117,6 +118,8 @@ it('cleans only the selected Node install in a mixed project and refreshes', asy
   expect(invoke).toHaveBeenCalledExactlyOnceWith('clean_dependencies', {
     id: 'app',
     target: node.path,
+    revision: node.revision,
+    bytes: node.bytes,
   })
 })
 
@@ -124,7 +127,15 @@ it('prevents node cleanup if a command starts during confirmation', async () => 
   const data: Usage = {
     ...usage,
     outputs: [],
-    folders: [{ kind: 'node', path: '/app/node_modules', bytes: 10_000, blocked: null }],
+    folders: [
+      {
+        kind: 'node',
+        revision: 'original',
+        path: '/app/node_modules',
+        bytes: 10_000,
+        blocked: null,
+      },
+    ],
   }
   const { rerender } = render(<BuildStorage {...props} usage={data} />)
   fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
@@ -134,4 +145,82 @@ it('prevents node cleanup if a command starts during confirmation', async () => 
   ).toBe(true)
   expect(screen.getByText('Stop this project’s commands before cleanup.')).toBeTruthy()
   expect(invoke).not.toHaveBeenCalled()
+})
+
+it.each(['vendor', 'node_modules'] as const)(
+  'confirms just the displayed %s in the selected project',
+  async (name) => {
+    const folders: Usage['folders'] = ['', '/apps/web'].flatMap((dir) => [
+      {
+        kind: 'composer' as const,
+        revision: 'original',
+        path: '/app' + dir + '/vendor',
+        bytes: 20000,
+        blocked: null,
+      },
+      {
+        kind: 'node' as const,
+        revision: 'original',
+        path: '/app' + dir + '/node_modules',
+        bytes: 20000,
+        blocked: null,
+      },
+    ])
+    const target = '/app/apps/web/' + name
+    const { rerender } = render(<BuildStorage {...props} usage={{ ...usage, folders }} />)
+    const clickTarget = () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Clear', description: target }))
+    clickTarget()
+    const prompt = screen.getByLabelText('Confirm cleanup')
+    expect(prompt.querySelector('.path')?.textContent).toBe(target)
+    expect(invoke).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(invoke).not.toHaveBeenCalled()
+    clickTarget()
+    rerender(
+      <BuildStorage
+        {...props}
+        usage={{ ...usage, folders: folders.filter((f) => f.path !== target) }}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Permanently' }))
+    expect(invoke).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    rerender(<BuildStorage {...props} usage={{ ...usage, folders }} />)
+    clickTarget()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Permanently' }))
+    await waitFor(() => expect(props.onRefresh).toHaveBeenCalledOnce())
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('clean_dependencies', {
+      id: 'app',
+      target,
+      revision: 'original',
+      bytes: 20000,
+    })
+  },
+)
+
+it('requires fresh confirmation for a same-size replacement and hides Clear for incomplete scans', () => {
+  const folder = {
+    kind: 'composer' as const,
+    path: '/app/vendor',
+    bytes: 4000,
+    blocked: null,
+    revision: 'first',
+  }
+  const data = { ...usage, folders: [folder] }
+  const { rerender } = render(<BuildStorage {...props} usage={data} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+  rerender(
+    <BuildStorage
+      {...props}
+      usage={{ ...data, folders: [{ ...folder, revision: 'replacement' }] }}
+    />,
+  )
+  expect(screen.getByRole('alert').textContent).toContain('changed')
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Permanently' }))
+  expect(invoke).not.toHaveBeenCalled()
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: 'Escape' })
+  expect(screen.queryByLabelText('Confirm cleanup')).toBeNull()
+  rerender(<BuildStorage {...props} usage={{ ...data, partial: true }} />)
+  expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull()
 })

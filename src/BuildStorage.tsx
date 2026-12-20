@@ -73,6 +73,7 @@ export default function BuildStorage({
   const cancelButton = useRef<HTMLButtonElement>(null)
   const canClear = (folder: LocalFolder) =>
     (folder.kind === 'node' || folder.kind === 'composer') &&
+    !!folder.revision &&
     !folder.blocked &&
     folder.bytes > 0 &&
     !usage.partial
@@ -86,6 +87,7 @@ export default function BuildStorage({
           (item) =>
             item.path === folder.path &&
             item.kind === folder.kind &&
+            item.revision === folder.revision &&
             item.bytes === folder.bytes &&
             canClear(item),
         )
@@ -109,7 +111,12 @@ export default function BuildStorage({
     onCleaningChange(true)
     try {
       if (folder) {
-        await invoke('clean_dependencies', { id: project.id, target: folder.path })
+        await invoke('clean_dependencies', {
+          id: project.id,
+          target: folder.path,
+          revision: folder.revision,
+          bytes: folder.bytes,
+        })
         setMessage(
           'Cleared ' +
             basename(folder.path) +

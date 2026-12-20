@@ -2,6 +2,7 @@ mod cargo;
 mod node;
 mod packages;
 mod protection;
+mod removal;
 mod size;
 use cargo::{targets, Location};
 use notify::{RecursiveMode, Watcher};
@@ -299,13 +300,19 @@ pub async fn clean_dependencies(
     app: tauri::AppHandle,
     id: String,
     target: PathBuf,
+    revision: String,
+    bytes: u64,
+    sessions: State<'_, crate::terminal::Sessions>,
 ) -> Result<(), String> {
+    let sessions = sessions.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let groups = saved_projects(app)?;
         let storage = groups
             .get(&id)
             .ok_or("Project unavailable. Refresh and try again.")?;
-        packages::clean(&storage.root, &target, &groups)
+        sessions.while_idle(&storage.root, || {
+            packages::clean(&storage.root, &target, &groups, &revision, bytes)
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -316,13 +323,17 @@ pub async fn clean_build(
     app: tauri::AppHandle,
     id: String,
     targets: Vec<PathBuf>,
+    sessions: State<'_, crate::terminal::Sessions>,
 ) -> Result<(), String> {
+    let sessions = sessions.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let groups = saved_projects(app)?;
         let storage = groups
             .get(&id)
             .ok_or("Project unavailable. Refresh and try again.")?;
-        delete_verified(&storage.root, &targets, &storage.locations)
+        sessions.while_idle(&storage.root, || {
+            delete_verified(&storage.root, &targets, &storage.locations)
+        })
     })
     .await
     .map_err(|e| e.to_string())?

@@ -90,7 +90,7 @@ pub(super) fn check_install(path: &Path, parent: &Path) -> Result<(), &'static s
 mod tests {
     use super::*;
     use crate::builds::{
-        packages::{check, clean},
+        packages::{check, clean_current as clean},
         project_outputs,
     };
     use std::path::PathBuf;

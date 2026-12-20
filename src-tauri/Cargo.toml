@@ -38,6 +38,10 @@ rusqlite = { version = "0.43", default-features = false, features = ["bundled"] 
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 
 [profile.release]
 codegen-units = 1

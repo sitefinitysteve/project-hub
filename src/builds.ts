@@ -10,6 +10,7 @@ export interface BuildOutput {
   blocked: string | null
 }
 export interface LocalFolder {
+  revision: string
   path: string
   kind: 'node' | 'composer' | 'python' | 'next'
   bytes: number

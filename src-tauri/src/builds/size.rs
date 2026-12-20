@@ -1,4 +1,4 @@
-use super::{linked, packages, ProjectStorage};
+use super::{linked, packages, removal, ProjectStorage};
 use serde::Serialize;
 #[cfg(unix)]
 use std::collections::HashSet;
@@ -46,7 +46,13 @@ pub(super) struct Folder {
     pub path: PathBuf,
     pub kind: Kind,
     pub bytes: u64,
+    #[serde(serialize_with = "revision_string")]
+    pub revision: u64,
     pub blocked: Option<&'static str>,
+}
+
+fn revision_string<S: serde::Serializer>(revision: &u64, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(revision)
 }
 
 #[derive(Default, Debug, PartialEq, Eq)]
@@ -129,7 +135,7 @@ impl SizeCache {
         projects: &HashMap<String, ProjectStorage>,
         cancelled: impl Fn() -> bool,
     ) -> ProjectSize {
-        scan_project(root, projects, cancelled, Some(self))
+        scan_project(root, projects, cancelled, Some(self), None)
     }
 }
 
@@ -153,12 +159,22 @@ impl Collecting {
     }
 }
 
+#[cfg(test)]
 pub(super) fn project_size(
     root: &Path,
     projects: &HashMap<String, ProjectStorage>,
     cancelled: impl Fn() -> bool,
 ) -> ProjectSize {
-    scan_project(root, projects, cancelled, None)
+    scan_project(root, projects, cancelled, None, None)
+}
+
+pub(super) fn for_cleanup(
+    root: &Path,
+    projects: &HashMap<String, ProjectStorage>,
+    target: &Path,
+    entries: &mut Vec<removal::Entry>,
+) -> ProjectSize {
+    scan_project(root, projects, || false, None, Some((target, entries)))
 }
 
 // Collect category sizes during the project walk. WalkDir visits a complete
@@ -168,6 +184,7 @@ fn scan_project(
     projects: &HashMap<String, ProjectStorage>,
     cancelled: impl Fn() -> bool,
     mut cache: Option<&mut SizeCache>,
+    mut plan: Option<(&Path, &mut Vec<removal::Entry>)>,
 ) -> ProjectSize {
     let mut collecting: Option<Collecting> = None;
     let mut files = FileSizes::default();
@@ -181,7 +198,9 @@ fn scan_project(
         .map(|m| std::os::unix::fs::MetadataExt::dev(&m));
     let mut entries = WalkDir::new(root)
         .follow_root_links(false)
-        .same_file_system(true)
+        // On Windows we skip reparse directories ourselves. WalkDir's volume
+        // filter could already have skipped one, making skip_current_dir pop its parent.
+        .same_file_system(cfg!(unix))
         .into_iter();
     while let Some(entry) = entries.next() {
         if cancelled() {
@@ -206,6 +225,14 @@ fn scan_project(
             if let Some(part) = collecting.take() {
                 part.finish(&mut cache, &scan);
             }
+        }
+        #[cfg(windows)]
+        if entry.file_type().is_dir() && entry.metadata().is_ok_and(|m| linked(&m)) {
+            if let Some(f) = folder_depth.and_then(|_| scan.folders.last_mut()) {
+                f.blocked = Some("Contains a junction or reparse point.");
+            }
+            entries.skip_current_dir();
+            continue;
         }
         if depth > 0 && folder_depth.is_none() && entry.file_type().is_dir() {
             let kind = category(entry.path());
@@ -241,6 +268,7 @@ fn scan_project(
                     kind,
                     blocked,
                     bytes: 0,
+                    revision: 0,
                 });
                 folder_depth = Some(depth);
                 folder_files = FileSizes::default();
@@ -270,7 +298,21 @@ fn scan_project(
         if !entry.file_type().is_file() && folder.is_none() {
             continue;
         }
-        match entry.metadata() {
+        let metadata = entry.metadata();
+        if let (Some(f), Ok(meta), Some(start)) = (folder.as_deref_mut(), &metadata, folder_depth) {
+            if f.blocked.is_none() {
+                let inventory = plan
+                    .as_mut()
+                    .filter(|(path, _)| *path == f.path)
+                    .map(|(_, list)| &mut **list);
+                match removal::record(entry.path(), depth - start, meta, inventory) {
+                    // Directory iteration order can differ between scans.
+                    Ok(digest) => f.revision ^= digest,
+                    Err(_) => f.blocked = Some("A dependency is busy or could not be verified."),
+                }
+            }
+        }
+        match metadata {
             Ok(meta) if linked(&meta) => {
                 #[cfg(windows)]
                 if !meta.is_symlink() {

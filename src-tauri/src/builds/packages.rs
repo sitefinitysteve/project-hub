@@ -1,4 +1,4 @@
-use super::{linked, node, protection, size, ProjectStorage};
+use super::{linked, node, protection, removal, size, ProjectStorage};
 use std::{
     collections::HashMap,
     env, fs,
@@ -17,25 +17,102 @@ fn manifest(path: &Path) -> bool {
         })
 }
 
-fn protected(path: &Path) -> bool {
+fn default_homes(home: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    [
+        ".config/composer",
+        ".config/yarn",
+        ".local/share/pnpm",
+        ".local/share/composer",
+        ".local/share/yarn",
+        ".local/lib/node_modules",
+        "Library/pnpm",
+        "Library/Caches/composer",
+    ]
+    .into_iter()
+    .map(|name| home.join(name))
+}
+
+fn protected(root: &Path, path: &Path) -> bool {
+    let Some(home) = dirs::home_dir() else {
+        return true;
+    };
+    let Ok(exe) = env::current_exe().and_then(dunce::canonicalize) else {
+        return true;
+    };
+    if root.parent().is_none()
+        || root == home
+        || path.parent() == Some(&home)
+        || exe.starts_with(path)
+        || home.starts_with(path)
+    {
+        return true;
+    }
+    let defaults = [
+        dirs::config_dir(),
+        dirs::cache_dir(),
+        dirs::data_local_dir(),
+    ]
+    .into_iter()
+    .flatten()
+    .flat_map(|dir| {
+        ["Composer", "npm", "npm-cache", "pnpm", "Yarn", "bun"].map(|name| dir.join(name))
+    });
+    let xdg = ["XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"]
+        .into_iter()
+        .filter_map(env::var_os)
+        .flat_map(|dir| ["composer", "pnpm", "yarn"].map(|name| Path::new(&dir).join(name)));
     let homes = [
         "COMPOSER_HOME",
         "COMPOSER_CACHE_DIR",
         "NPM_CONFIG_CACHE",
         "npm_config_cache",
+        "NPM_CONFIG_PREFIX",
+        "npm_config_prefix",
         "PNPM_HOME",
+        "PNPM_STORE_PATH",
+        "YARN_GLOBAL_FOLDER",
+        "BUN_INSTALL",
         "YARN_CACHE_FOLDER",
         "BUN_INSTALL_CACHE_DIR",
     ]
     .into_iter()
     .filter_map(env::var_os)
     .map(PathBuf::from);
-    protection::overlaps_storage(path, protection::rust_homes().chain(homes))
+    #[cfg(windows)]
+    let system = [
+        "SystemRoot",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramData",
+    ]
+    .into_iter()
+    .filter_map(env::var_os)
+    .map(PathBuf::from);
+    #[cfg(unix)]
+    let system = [
+        "/System",
+        "/Library",
+        "/Applications",
+        "/usr",
+        "/opt/homebrew/lib/node_modules",
+    ]
+    .into_iter()
+    .map(PathBuf::from);
+    let storage = protection::rust_homes()
+        .chain(homes)
+        .chain(default_homes(&home))
+        .chain(defaults)
+        .chain(xdg)
+        .chain(system);
+    protection::overlaps_storage(path, storage)
         || path.iter().any(|name| {
             [
                 ".git",
                 ".composer",
                 ".npm",
+                ".npm-global",
+                ".volta",
+                ".nvm",
                 ".pnpm-store",
                 ".yarn",
                 ".bun",
@@ -64,7 +141,7 @@ pub(super) fn check(
         })
         || dunce::canonicalize(path).ok().as_deref() != Some(path)
         || !fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && !linked(&m))
-        || protected(path)
+        || protected(root, path)
     {
         return Err("Only local dependency folders can be cleaned.");
     }
@@ -112,10 +189,13 @@ pub(super) fn clean(
     root: &Path,
     target: &Path,
     projects: &HashMap<String, ProjectStorage>,
+    revision: &str,
+    bytes: u64,
 ) -> Result<(), String> {
     // Re-discover the requested directory from the saved root, including any new
     // nested repositories or mounts, before using the backend's own path.
-    let scan = size::project_size(root, projects, || false);
+    let mut plan = Vec::new();
+    let scan = size::for_cleanup(root, projects, target, &mut plan);
     let folder = scan
         .folders
         .iter()
@@ -129,8 +209,13 @@ pub(super) fn clean(
     if scan.partial || folder.bytes == 0 {
         return Err("Couldn’t verify the full dependency folder.".into());
     }
+    if folder.bytes != bytes || folder.revision.to_string() != revision {
+        return Err(removal::CHANGED.into());
+    }
     check(root, &folder.path, projects)?;
-    fs::remove_dir_all(&folder.path).map_err(|err| format!("Could not clear dependencies: {err}"))
+    removal::remove(&folder.path, &plan).map_err(|err| {
+        format!("Cleanup stopped. Some files may remain. Refresh before retrying. {err}")
+    })
 }
 
 fn composer_install(path: &Path) -> Result<(), &'static str> {
@@ -171,6 +256,16 @@ fn composer_install(path: &Path) -> Result<(), &'static str> {
             let child = child.map_err(|_| unknown)?;
             let name = child.file_name();
             let name = name.to_str().ok_or(unknown)?;
+            #[cfg(unix)]
+            if namespace == "bin" && child.file_type().is_ok_and(|ty| ty.is_symlink()) {
+                // Only accept a bin link to a regular file in a listed package.
+                let real = dunce::canonicalize(child.path()).map_err(|_| unknown)?;
+                let relative = real.strip_prefix(path).map_err(|_| unknown)?;
+                if regular(&real) && names.iter().any(|package| relative.starts_with(package)) {
+                    continue;
+                }
+                return Err(unknown);
+            }
             if regular(&child.path()) {
                 let generated = match namespace {
                     "composer" => {
@@ -202,3 +297,27 @@ fn composer_install(path: &Path) -> Result<(), &'static str> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+pub(super) fn clean_current(
+    root: &Path,
+    target: &Path,
+    projects: &HashMap<String, ProjectStorage>,
+) -> Result<(), String> {
+    let scan = size::project_size(root, projects, || false);
+    let folder = scan
+        .folders
+        .iter()
+        .find(|f| f.path == target)
+        .ok_or(removal::CHANGED)?;
+    clean(
+        root,
+        target,
+        projects,
+        &folder.revision.to_string(),
+        folder.bytes,
+    )
+}
+
+#[cfg(test)]
+mod tests;

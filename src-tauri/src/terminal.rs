@@ -8,20 +8,25 @@ use std::{
     collections::HashMap,
     io::{Read, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, RwLock},
     thread,
     time::{Duration, Instant},
 };
 use tauri::{ipc::Channel, State};
 
 struct Session {
+    project: PathBuf,
+    directory: PathBuf,
     master: Box<dyn MasterPty + Send>,
     input: std::sync::mpsc::SyncSender<String>,
     pid: u32,
     _watch: Option<RecommendedWatcher>,
 }
 #[derive(Clone, Default)]
-pub struct Sessions(Arc<Mutex<HashMap<String, Session>>>);
+pub struct Sessions {
+    running: Arc<Mutex<HashMap<String, Session>>>,
+    startup: Arc<RwLock<()>>,
+}
 #[derive(Clone, Serialize)]
 #[serde(tag = "event", content = "data", rename_all = "camelCase")]
 pub enum Event {
@@ -129,6 +134,11 @@ fn spawn(
     rows: u16,
     channel: Channel<Event>,
 ) -> Result<(), String> {
+    // Reserve startup through registration so cleanup cannot miss an in-flight spawn.
+    let starting = sessions
+        .startup
+        .try_read()
+        .map_err(|_| "Storage cleanup in progress.")?;
     let id = command.id;
     let dir = if let Some(suffix) = command.directory.strip_prefix("~/") {
         std::env::home_dir()
@@ -147,7 +157,7 @@ fn spawn(
             .map_err(|e| channel.send(Event::Warning(format!("Could not watch files: {e}"))))
             .ok()
     };
-    if sessions.0.lock().unwrap().contains_key(&id) {
+    if sessions.running.lock().unwrap().contains_key(&id) {
         return Err("Command is already running".into());
     }
     let pair = native_pty_system()
@@ -161,7 +171,7 @@ fn spawn(
         .map_err(|e| e.to_string())?;
     drop(pair.slave);
     let pid = child.process_id().ok_or("No process ID")?;
-    let mut map = sessions.0.lock().unwrap();
+    let mut map = sessions.running.lock().unwrap();
     if map.contains_key(&id) {
         drop(map);
         let _ = child.kill();
@@ -181,6 +191,8 @@ fn spawn(
     map.insert(
         id.clone(),
         Session {
+            project: folder,
+            directory: dir,
             master: pair.master,
             input: send,
             pid,
@@ -188,6 +200,7 @@ fn spawn(
         },
     );
     drop(map);
+    drop(starting);
     let output = channel.clone();
     let (done, drained) = std::sync::mpsc::channel();
     // Coalesce bursty PTY reads into bounded frames to cut IPC and base64 overhead.
@@ -226,7 +239,7 @@ fn spawn(
     });
     thread::spawn(move || {
         let code = child.wait().map(|s| s.exit_code()).unwrap_or(1);
-        let session = sessions.0.lock().unwrap().remove(&id);
+        let session = sessions.running.lock().unwrap().remove(&id);
         drop(session);
         let _ = drained.recv_timeout(Duration::from_millis(400));
         let _ = channel.send(Event::Exit(code));
@@ -235,7 +248,7 @@ fn spawn(
 }
 #[tauri::command]
 pub fn input(sessions: State<Sessions>, id: String, data: String) -> Result<(), String> {
-    if let Some(s) = sessions.0.lock().unwrap().get_mut(&id) {
+    if let Some(s) = sessions.running.lock().unwrap().get_mut(&id) {
         s.input
             .try_send(data)
             .map_err(|_| "Terminal input is busy".to_string())?;
@@ -244,7 +257,7 @@ pub fn input(sessions: State<Sessions>, id: String, data: String) -> Result<(), 
 }
 #[tauri::command]
 pub fn resize(sessions: State<Sessions>, id: String, cols: u16, rows: u16) {
-    if let Some(s) = sessions.0.lock().unwrap().get(&id) {
+    if let Some(s) = sessions.running.lock().unwrap().get(&id) {
         let _ = s.master.resize(size(cols, rows));
     }
 }
@@ -269,12 +282,12 @@ fn signal(pid: u32, _: usize) {
 #[tauri::command]
 pub fn stop(sessions: State<'_, Sessions>, id: String) {
     let sessions = sessions.inner().clone();
-    let pid = sessions.0.lock().unwrap().get(&id).map(|s| s.pid);
+    let pid = sessions.running.lock().unwrap().get(&id).map(|s| s.pid);
     if let Some(pid) = pid {
         thread::spawn(move || {
             for step in 0..3 {
                 if !sessions
-                    .0
+                    .running
                     .lock()
                     .unwrap()
                     .get(&id)
@@ -291,9 +304,40 @@ pub fn stop(sessions: State<'_, Sessions>, id: String) {
         });
     }
 }
+fn overlaps(root: &Path, path: &Path) -> bool {
+    match dunce::canonicalize(path) {
+        Ok(path) => path.starts_with(root) || root.starts_with(&path),
+        Err(_) => true,
+    }
+}
+
 impl Sessions {
+    pub(crate) fn while_idle<T>(
+        &self,
+        root: &Path,
+        cleanup: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        let _exclusive = self
+            .startup
+            .try_write()
+            .map_err(|_| "Another cleanup or command startup is in progress. Try again.")?;
+        let paths: Vec<_> = self
+            .running
+            .lock()
+            .unwrap()
+            .values()
+            .flat_map(|s| [s.project.clone(), s.directory.clone()])
+            .collect();
+        if paths.iter().any(|p| overlaps(root, p)) {
+            return Err(
+                "Stop commands in this project and overlapping folders before cleanup.".into(),
+            );
+        }
+        cleanup()
+    }
+
     pub fn shutdown(&self) {
-        for s in self.0.lock().unwrap().values() {
+        for s in self.running.lock().unwrap().values() {
             signal(s.pid, 2)
         }
     }
@@ -302,6 +346,52 @@ impl Sessions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cleanup_and_spawn_are_mutually_exclusive() {
+        let sessions = Sessions::default();
+        let dir = tempfile::tempdir().unwrap();
+        let starting = sessions.startup.read().unwrap();
+        assert!(sessions.while_idle(dir.path(), || Ok(())).is_err());
+        drop(starting);
+        sessions
+            .while_idle(dir.path(), || {
+                assert!(sessions.startup.try_read().is_err());
+                assert!(sessions.while_idle(dir.path(), || Ok(())).is_err());
+                Ok(())
+            })
+            .unwrap();
+        assert!(sessions.startup.try_read().is_ok());
+    }
+
+    #[test]
+    fn running_commands_protect_their_project_and_working_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(temp.path()).unwrap();
+        let project = base.join("app");
+        let sibling = base.join("app-next");
+        let working = base.join("external");
+        for path in [project.join("web"), sibling.clone(), working.clone()] {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        let sessions = Sessions::default();
+        let pair = native_pty_system().openpty(size(80, 24)).unwrap();
+        sessions.running.lock().unwrap().insert(
+            "running".into(),
+            Session {
+                project: project.clone(),
+                directory: working.clone(),
+                master: pair.master,
+                input: std::sync::mpsc::sync_channel(1).0,
+                pid: 0,
+                _watch: None,
+            },
+        );
+        for path in [base, project.join("web"), project, working] {
+            assert!(sessions.while_idle(&path, || Ok(())).is_err());
+        }
+        assert!(sessions.while_idle(&sibling, || Ok(())).is_ok());
+    }
+
     #[test]
     fn interactive_pty() {
         let dir = tempfile::tempdir().unwrap();
