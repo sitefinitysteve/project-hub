@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 version=$(node Scripts/version.mjs)
 ./Scripts/build-app.sh
 app="src-tauri/target/release/bundle/macos/Project Hub.app"
-lipo -verify_arch arm64 "$app/Contents/MacOS/project-hub"
+lipo "$app/Contents/MacOS/project-hub" -verify_arch arm64
 test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
 
 staging=$(mktemp -d)

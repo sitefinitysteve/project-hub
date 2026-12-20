@@ -276,33 +276,48 @@ mod tests {
         let mut output = pair.master.try_clone_reader().unwrap();
         let mut input = pair.master.take_writer().unwrap();
         let script = if cfg!(windows) {
-            "$line=Read-Host; Write-Output \"echoed-$line\""
+            "[Console]::WriteLine('input-ready'); $line = [Console]::ReadLine(); [Console]::WriteLine('echoed-' + $line)"
         } else {
-            "read line; echo echoed-$line"
+            "echo input-ready; read line; echo echoed-$line"
         };
         let mut child = pair.slave.spawn_command(shell(dir.path(), script)).unwrap();
         drop(pair.slave);
         let (tx, rx) = std::sync::mpsc::channel();
         thread::spawn(move || {
-            let mut data = vec![];
             let mut chunk = [0; 1024];
             while let Ok(n) = output.read(&mut chunk) {
-                if n == 0 {
-                    break;
-                }
-                data.extend_from_slice(&chunk[..n]);
-                if String::from_utf8_lossy(&data).contains("echoed-hello") {
-                    let _ = tx.send(());
+                if n == 0 || tx.send(chunk[..n].to_vec()).is_err() {
                     break;
                 }
             }
         });
-        input.write_all(b"hello\r").unwrap();
-        let result = rx.recv_timeout(Duration::from_secs(10));
-        if result.is_err() {
+        let mut data = String::new();
+        let mut sent = false;
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while let Ok(chunk) =
+            rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+        {
+            data.push_str(&String::from_utf8_lossy(&chunk));
+            if data.contains("echoed-hello") {
+                break;
+            }
+            // ConPTY can request cursor position before the shell accepts input.
+            if data.contains("\x1b[6n") {
+                input.write_all(b"\x1b[1;1R").unwrap();
+                data = data.replace("\x1b[6n", "");
+            }
+            if !sent && data.contains("input-ready") {
+                input.write_all(b"hello\r").unwrap();
+                sent = true;
+            }
+        }
+        if !data.contains("echoed-hello") {
             let _ = child.kill();
         }
         let _ = child.wait();
-        result.unwrap();
+        assert!(
+            sent && data.contains("echoed-hello"),
+            "PTY output: {data:?}"
+        );
     }
 }
