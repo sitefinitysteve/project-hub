@@ -7,7 +7,7 @@ app="$PWD/dist/Project Hub.app"
 contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources" .build/ProjectHub.iconset
 cp "$bin/ProjectHub" "$contents/MacOS/ProjectHub"
-cp .build/checkouts/SwiftTerm/LICENSE "$contents/Resources/SwiftTerm-LICENSE.txt"
+install -m 644 .build/checkouts/SwiftTerm/LICENSE "$contents/Resources/SwiftTerm-LICENSE.txt"
 swift Scripts/Icon.swift .build/ProjectHub.iconset "${ICON_VARIANT:-1}"
 iconutil -c icns .build/ProjectHub.iconset -o "$contents/Resources/ProjectHub.icns"
 cat > "$contents/Info.plist" <<'PLIST'
