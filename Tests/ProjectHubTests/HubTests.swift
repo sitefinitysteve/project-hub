@@ -190,3 +190,39 @@ struct Fixture {
   try f.write("public/favicon.svg", "web icon")
   #expect(IconFinder.candidates(in: f.path).first?.lastPathComponent == "favicon.svg")
 }
+
+@MainActor @Test func projectAliasOnlyChangesDisplayName() throws {
+  _ = NSApplication.shared
+  let project = try Fixture()
+  let settings = try Fixture()
+  defer {
+    project.clean()
+    settings.clean()
+  }
+  try project.write("keep.txt", "unchanged")
+  let config = settings.folder.appending(path: "projects.json")
+  let hub = Workspace(file: config)
+  hub.add([project.folder])
+  let original = try #require(hub.current)
+  let command = CommandSpec(name: "Dev", script: "bun run dev", directory: "app")
+  hub.store(command, in: original)
+  let session = try #require(hub.sessions[command.id])
+  hub.rename(original, to: "  Storefront  ")
+  #expect(hub.sessions[command.id] === session)
+  #expect(hub.selection == .console(command.id))
+  session.notify?("Test")
+  #expect(hub.banner == "Storefront · Test")
+  let restored = Workspace(file: config)
+  restored.add([project.folder])
+  let renamed = try #require(restored.current)
+  #expect(restored.projects.count == 1)
+  #expect(renamed.id == original.id && renamed.path == original.path)
+  #expect(renamed.name == "Storefront")
+  #expect(renamed.matches("store") && renamed.matches(original.name))
+  #expect(renamed.commands == [command])
+  #expect(
+    try String(contentsOf: project.folder.appending(path: "keep.txt"), encoding: .utf8)
+      == "unchanged")
+  restored.rename(renamed, to: "  ")
+  #expect(Workspace(file: config).current?.name == original.folderName)
+}

@@ -48,7 +48,7 @@ import SwiftUI
     guard command.notifications == .all || (important && command.notifications == .important) else {
       return
     }
-    notify?("\(URL(filePath: project).lastPathComponent) · \(command.name) — \(text)")
+    notify?("\(command.name) — \(text)")
   }
 
   func start(_ command: CommandSpec, folder project: String) {

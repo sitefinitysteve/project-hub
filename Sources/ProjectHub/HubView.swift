@@ -8,6 +8,7 @@ struct HubView: View {
     HSplitView {
       Sidebar(hub: hub)
         .frame(minWidth: 218, idealWidth: 284, maxWidth: 328)
+        .ignoresSafeArea(.container, edges: .top)
       VStack(spacing: 0) {
         if let project = hub.current {
           if case .console(let id) = hub.selection,
@@ -24,6 +25,7 @@ struct HubView: View {
       }
       .frame(minWidth: 610, maxWidth: .infinity, maxHeight: .infinity)
       .background(Palette.base)
+      .ignoresSafeArea(.container, edges: .top)
     }
     .ignoresSafeArea(.container, edges: .top)
     .onAppear { hub.openProjects() }
@@ -42,6 +44,9 @@ struct HubView: View {
     }
     .sheet(item: $hub.editor) { draft in
       CommandForm(project: draft.project, command: draft.command, hub: hub)
+    }
+    .sheet(item: $hub.renaming) { project in
+      RenameProject(hub: hub, project: project, name: project.name)
     }
     .alert(
       "Project Hub", isPresented: Binding(get: { hub.error != nil }, set: { _ in hub.error = nil })
@@ -93,10 +98,10 @@ struct Sidebar: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack {
-        Spacer()
+        Spacer(minLength: 72)
         Text("Project Hub").fontWeight(.semibold)
-        Spacer()
-      }.frame(height: 48)
+        Spacer(minLength: 12)
+      }.frame(height: HeadingStyle.height)
       HStack(spacing: 7) {
         Image(systemName: "magnifyingglass")
         TextField("Filter projects and commands", text: $hub.filter)
@@ -148,7 +153,7 @@ struct ProjectRows: View {
   let color: Color
   private var expanded: Bool { !hub.collapsed.contains(project.id) || !hub.filter.isEmpty }
   private var matching: [CommandSpec] {
-    if hub.filter.isEmpty || project.name.localizedCaseInsensitiveContains(hub.filter) {
+    if project.matches(hub.filter) {
       return project.commands
     }
     return project.commands.filter {
@@ -158,9 +163,7 @@ struct ProjectRows: View {
   }
 
   var body: some View {
-    if hub.filter.isEmpty || !matching.isEmpty
-      || project.name.localizedCaseInsensitiveContains(hub.filter)
-    {
+    if project.matches(hub.filter) || !matching.isEmpty {
       VStack(spacing: 1) {
         HStack(spacing: 7) {
           Button {
@@ -183,6 +186,7 @@ struct ProjectRows: View {
             Button("Add Command…") { hub.edit(project) }
             Button("Import Scripts…") { hub.showScripts(project) }
             Divider()
+            Button("Rename Project…") { hub.renaming = project }
             Button("Choose Icon…") { hub.chooseIcon(project) }
             if project.iconPath != nil {
               Button("Use Automatic Icon") { hub.chooseIcon(project, reset: true) }
@@ -312,5 +316,40 @@ struct ToolButton: View {
         .frame(width: 23, height: 23).contentShape(Rectangle())
         .background(.white.opacity(hover ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 5))
     }.buttonStyle(.plain).onHover { hover = $0 }.help(label).accessibilityLabel(label)
+  }
+}
+
+private struct RenameProject: View {
+  let hub: Workspace
+  let project: Project
+  @State var name: String
+  @FocusState private var focused: Bool
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    VStack(spacing: 0) {
+      SheetTitle(title: "Rename Project", icon: "pencil", project: project.folderName)
+      Divider()
+      VStack(alignment: .leading, spacing: 9) {
+        Text("Display name").fontWeight(.medium)
+        FieldBox(active: focused) {
+          TextField(project.folderName, text: $name)
+            .focused($focused).accessibilityLabel("Display name")
+        }
+        Text("Only the name in Project Hub changes. Your folder stays in place.")
+          .font(.callout).foregroundStyle(Palette.muted)
+      }.padding(.horizontal, 24).padding(.vertical, 18)
+      Divider()
+      HStack(spacing: 9) {
+        Button("Use Folder Name") {
+          name = project.folderName
+          focused = true
+        }.buttonStyle(.plain).foregroundStyle(Palette.accent)
+        Spacer()
+        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(SheetButton())
+        Button("Save") { hub.rename(project, to: name) }
+          .keyboardShortcut(.defaultAction).buttonStyle(SheetButton(primary: true))
+      }.padding(.horizontal, 24).frame(height: 66).background(Palette.bar)
+    }.frame(width: 470).background(Palette.panel).onAppear { focused = true }
   }
 }

@@ -36,6 +36,11 @@ import Testing
     term.window != nil && term.visibleRowsText(0..<1).first == "Listening on localhost"
   }
   #expect(!term.suspendsRenderingWhenNotVisible)
+  // The hidden title bar must not reserve an extra row above the header.
+  let topInset = hosting.bounds.height - term.convert(term.bounds, to: nil).maxY
+  #expect(topInset < 100)
+  hub.rename(project, to: "Demo")
+  #expect(hub.sessions[dev.id]?.terminal === term)
   hub.selection = .changes(project.id)
   try await waitFor { term.window == nil }
   #expect(term.suspendsRenderingWhenNotVisible)

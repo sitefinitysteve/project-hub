@@ -13,7 +13,8 @@ struct ScriptPicker: View {
 
   private var title: String {
     if request.targets.count == 1, let target = request.targets.first {
-      return URL(filePath: target.path).lastPathComponent
+      return hub.projects.first { $0.id == target.id }?.name
+        ?? URL(filePath: target.path).lastPathComponent
     }
     return "\(request.targets.count) projects"
   }

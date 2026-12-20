@@ -31,7 +31,14 @@ struct Project: Identifiable, Codable, Equatable {
   let path: String
   var commands = [CommandSpec]()
   var iconPath: String?
-  var name: String { URL(filePath: path).lastPathComponent }
+  var alias: String?
+  var folderName: String { URL(filePath: path).lastPathComponent }
+  var name: String { alias ?? folderName }
+
+  func matches(_ filter: String) -> Bool {
+    filter.isEmpty || name.localizedCaseInsensitiveContains(filter)
+      || folderName.localizedCaseInsensitiveContains(filter)
+  }
 }
 
 struct Editor: Identifiable {
@@ -53,6 +60,7 @@ enum Selection: Hashable {
   var selection: Selection?
   var collapsed = Set<UUID>()
   var editor: Editor?
+  var renaming: Project?
   var importer: ImportRequest?
   private var discovery: Task<Void, Never>?
   var error: String?
@@ -71,11 +79,11 @@ enum Selection: Hashable {
     }
   }
 
-  private func makeSession() -> Session {
+  private func makeSession(for projectID: UUID) -> Session {
     let session = Session()
     session.notify = { [weak self] message in
-      guard let self else { return }
-      banner = message
+      guard let self, let project = projects.first(where: { $0.id == projectID }) else { return }
+      banner = "\(project.name) · \(message)"
       if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
       dismissBanner?.cancel()
       dismissBanner = Task { [weak self] in
@@ -99,7 +107,9 @@ enum Selection: Hashable {
     guard FileManager.default.fileExists(atPath: file.path) else { return }
     do {
       projects = try JSONDecoder().decode([Project].self, from: Data(contentsOf: file))
-      for command in commands { sessions[command.id] = makeSession() }
+      for project in projects {
+        for command in project.commands { sessions[command.id] = makeSession(for: project.id) }
+      }
       if let first = projects.first { select(first) }
     } catch {
       self.error = "Could not load projects. \(error.localizedDescription)"
@@ -129,6 +139,15 @@ enum Selection: Hashable {
   func select(_ project: Project) {
     collapsed.remove(project.id)
     selection = project.commands.first.map { .console($0.id) } ?? .changes(project.id)
+  }
+
+  func rename(_ project: Project, to name: String) {
+    var updated = projects
+    guard let index = updated.firstIndex(where: { $0.id == project.id }) else { return }
+    let alias = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    updated[index].alias = alias.isEmpty || alias == project.folderName ? nil : alias
+    renaming = nil
+    if save(updated), project.matches(filter), !updated[index].matches(filter) { filter = "" }
   }
 
   func chooseIcon(_ project: Project, reset: Bool = false) {
@@ -177,7 +196,7 @@ enum Selection: Hashable {
     discovery = Task { [weak self] in
       let catalog = await ScriptCatalog.scan(targets)
       guard !Task.isCancelled, !catalog.sources.isEmpty, let self,
-        editor == nil, importer == nil
+        editor == nil, importer == nil, renaming == nil
       else { return }
       importer = ImportRequest(targets: targets, catalog: catalog)
     }
@@ -205,7 +224,7 @@ enum Selection: Hashable {
     }
     guard let first = added.first, save(updated) else { return false }
     for item in added {
-      sessions[item.command] = makeSession()
+      sessions[item.command] = makeSession(for: item.project)
       collapsed.remove(item.project)
     }
     filter = ""
@@ -229,7 +248,7 @@ enum Selection: Hashable {
       updated[i].commands.append(command)
     }
     guard save(updated) else { return }
-    sessions[command.id] = makeSession()
+    sessions[command.id] = makeSession(for: project.id)
     editor = nil
     collapsed.remove(project.id)
     filter = ""

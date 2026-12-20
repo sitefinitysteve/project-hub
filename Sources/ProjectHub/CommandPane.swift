@@ -1,5 +1,9 @@
 import SwiftUI
 
+enum HeadingStyle {
+  static let height: CGFloat = 44
+}
+
 struct Heading<Tools: View>: View {
   let project: Project
   let title: String
@@ -7,14 +11,15 @@ struct Heading<Tools: View>: View {
 
   var body: some View {
     HStack(spacing: 10) {
-      Text(project.name).foregroundStyle(Palette.muted).help(project.path)
+      Text(project.name).foregroundStyle(Palette.muted).truncationMode(.middle).help(project.path)
       Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(
         .tertiary)
-      Text(title).fontWeight(.semibold)
+      Text(title).fontWeight(.semibold).layoutPriority(1).help(title)
       Spacer()
-      tools().fixedSize()
+      tools().fixedSize().layoutPriority(2)
     }
-    .lineLimit(1).padding(.horizontal, 16).frame(height: 48).background(Palette.bar)
+    .lineLimit(1).padding(.horizontal, 16).frame(height: HeadingStyle.height).background(
+      Palette.bar)
     Divider()
   }
 }
@@ -28,11 +33,13 @@ struct CommandPane: View {
   var body: some View {
     VStack(spacing: 0) {
       Heading(project: project, title: command.name) {
-        ToolButton("pencil", "Edit Command") { hub.edit(project, command) }
+        headerAction("Edit", icon: "square.and.pencil") { hub.edit(project, command) }
           .disabled(session.state.active)
-        ToolButton("arrow.clockwise", "Restart (⇧⌘R)") {
+          .help(session.state.active ? "Stop the command before editing" : "Edit Command")
+        headerAction("Restart", icon: "arrow.clockwise") {
           hub.run(command, in: project, restart: true)
         }
+        .help("Restart (⇧⌘R)")
         .keyboardShortcut("r", modifiers: [.command, .shift])
         .disabled(session.state == .stopping)
         Button {
@@ -83,5 +90,20 @@ struct CommandPane: View {
       }.font(.callout).foregroundStyle(Palette.muted).padding(.horizontal, 16).frame(height: 40)
         .background(Palette.bar)
     }
+  }
+
+  private func headerAction(_ title: String, icon: String, action: @escaping () -> Void)
+    -> some View
+  {
+    Button(action: action) {
+      HStack(spacing: 5) {
+        Image(systemName: icon)
+        Text(title)
+      }
+      .font(.system(size: 12, weight: .medium))
+      .padding(.horizontal, 9).frame(height: 26)
+      .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 7))
+      .contentShape(Rectangle())
+    }.buttonStyle(.plain)
   }
 }
