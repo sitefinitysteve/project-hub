@@ -25,7 +25,7 @@
 
 Working across multiple repos often means hunting through unnamed terminal tabs to find which dev server stopped, which queue worker needs a restart, or where a test watcher is logging. Project Hub saves each repo's commands in a single sidebar, runs them in real terminals, watches files for restarts, and keeps Git diffs and local storage cleanup beside your running processes.
 
-![Project Hub showing the Storefront dev server and test watcher running side by side, alongside other projects and saved commands in the sidebar](docs/images/terminal.png)
+![Project Hub showing the Storefront Vite dev server and Bun test watcher running side by side, with Orders API and other projects in the sidebar](docs/images/terminal.png)
 
 - **Save commands by project.** Import scripts from `package.json`, `composer.json`, or T3 Code, or save any shell command. Leave servers running in one repo while you switch to another.
 - **Inspect logs side by side.** Open commands in split panes, type into interactive prompts, and close a pane while its process keeps running.
@@ -62,7 +62,7 @@ To check manually, open **Project Hub → Check for Updates…** on macOS or **S
 
 ### A realistic setup
 
-Suppose you are working on a Storefront repo with a Laravel API, a queue worker, a Vite frontend in `apps/web`, a test watcher, and a local tunnel, while also keeping a separate admin repo open in the same sidebar. Leave **Working directory** blank to run in the project root.
+Suppose you are running a Laravel backend with a separate frontend in `apps/web` and a local tunnel, while keeping other repos open in the same sidebar. Leave **Working directory** blank to run in the project root.
 
 | Command name | Command | Working directory | Reload behavior |
 | --- | --- | --- | --- |
@@ -73,7 +73,7 @@ Suppose you are working on a Storefront repo with a Laravel API, a queue worker,
 | Test watcher | `bun test --watch` | `apps/web` | Native watch mode |
 | Cloudflare tunnel | `cloudflared tunnel --url http://localhost:8000` | Project root | **Auto-restart** turned on |
 
-Open **Frontend** and **Test watcher** side by side while coding in your editor. When an API request fails, click **API server** in the sidebar to read the stack trace, or click **Changes** under Storefront to inspect your diff before committing.
+Open **Frontend** and **Test watcher** side by side while coding in your editor. When an API request fails, click **API server** in the sidebar to read the stack trace, or click **Changes** under the project to inspect your diff before committing.
 
 > [!TIP]
 > Working across three folders named `frontend`? Choose **… → Rename Project…** to give each one a display alias in the sidebar. Filtering matches both the alias and the real folder name. **Remove Project from List…** and **Remove Command from List…** only update local settings and never delete, move, or rename your files.
@@ -128,7 +128,7 @@ The **T3 Code** group reads commands saved in the local T3 Code panel for the sa
 
 Click **Changes** directly under a project in the sidebar to inspect diffs, stage files or hunks, commit, and push while your dev servers keep running. The badge beside **Changes** shows the count of distinct changed files, and the green and red counters on the right show added and removed lines when available. Clean repositories show no badge. The header shows the current branch, distinct file count (a file with both staged and unstaged edits counts once), and combined line totals alongside per-file counts in each row.
 
-![Project Hub Changes view showing the staged and working tree file list, review progress, per-file change chart, and inline diff viewer](docs/images/changes.png)
+![Project Hub Changes view for Storefront showing staged and working tree diffs, review progress, per-file change bars, and the unified diff for src/shipping.ts](docs/images/changes.png)
 
 Inside **Changes**, switch the file column between **List** (flat list), **Changes by folder** (tree of changed paths, including deleted files), and **Explorer** (full project tree with ignored entries dimmed, where unchanged files open as previews and changed files open as diffs).
 
@@ -168,7 +168,7 @@ Choose **… → Explorer** (or press **⇧⌘E** on macOS / **Ctrl+Shift+E** on
 
 Below each project's commands, the **Project Size** row estimates the disk footprint of the folder, including hidden files, dependencies, and build output (skipping symlinks and other mounted filesystems). A **≥** prefix means some files could not be measured. At the bottom of the sidebar, **All Projects** totals every saved project even when filtered or collapsed, counting nested and duplicate roots once.
 
-![Project Storage dialog showing detected Node.js node_modules and Composer vendor folders with sizes and Clear buttons](docs/images/storage.png)
+![Project Storage dialog for Admin dashboard showing Composer vendor and Node.js node_modules folders with sizes, Show in Finder links, and Clear buttons](docs/images/storage.png)
 
 Click any project's **Project Size** row to open **Project Storage**, which breaks down detected local folders including Node.js `node_modules`, Composer `vendor`, Python `.venv` or `venv`, Next.js `.next`, and Cargo/Rust `target` directories (with external Rust target directories listed separately and excluded from the project's size). Click **Show in Finder** (**Show in Explorer** on Windows) beside any entry to reveal that folder on disk.
 
