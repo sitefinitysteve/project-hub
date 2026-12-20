@@ -43,6 +43,191 @@ func box(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ radius: CGFlo
     roundedRect: NSRect(x: x, y: y, width: w, height: h), xRadius: radius, yRadius: radius
   ).fill()
 }
+// Terminal prompt and source control marks, variations on icon 1.
+func drawBranchMark(_ variant: Int) {
+  let mint = 0x5ff3c9
+  let white = 0xf8fcff
+  func prompt(_ x: CGFloat, _ y: CGFloat, _ length: CGFloat, _ color: Int, _ weight: CGFloat) {
+    line([(x, y + length), (x + length, y), (x, y - length)], color, weight)
+  }
+  func nodes(
+    _ positions: [Point], _ color: Int, _ radius: CGFloat, _ hole: CGFloat = 0,
+    _ inset: Int = 0x111927
+  ) {
+    for pos in positions {
+      dot(pos, color, radius)
+      if hole > 0 { dot(pos, inset, hole) }
+    }
+  }
+  func fork(_ x: CGFloat, _ bottom: CGFloat, _ side: Point, _ color: Int, _ weight: CGFloat) {
+    let p = NSBezierPath()
+    p.move(to: point((x, bottom)))
+    let mid = (side.1 + bottom) / 2
+    p.curve(
+      to: point(side), controlPoint1: point((x, mid + 38)), controlPoint2: point((side.0, mid - 38))
+    )
+    rgb(color).setStroke()
+    p.lineWidth = weight
+    p.stroke()
+  }
+  switch variant {
+  case 11:
+    prompt(275, 512, 146, white, 97)
+    line([(573, 320), (573, 704)], mint, 65)
+    line([(573, 423), (756, 606)], mint, 65)
+    nodes([(573, 320), (573, 704), (756, 606)], mint, 67, 24, 0x092b2b)
+  case 12:
+    let blue = 0x6ae2ff
+    prompt(257, 512, 171, white, 58)
+    line([(528, 685), (528, 596), (644, 481), (760, 596), (760, 685)], blue, 44)
+    line([(644, 481), (644, 320)], blue, 44)
+    nodes([(528, 685), (760, 685), (644, 320)], blue, 61, 25)
+  case 13:
+    prompt(260, 512, 159, white, 74)
+    line([(549, 328), (549, 700)], 0xb39aff, 54)
+    fork(549, 382, (745, 618), 0xb39aff, 54)
+    nodes([(549, 328), (549, 700)], 0xb39aff, 69, 29, 0x25194a)
+    dot((745, 618), 0xf9a5e4, 70)
+  case 14:
+    let coral = 0xff714e
+    prompt(277, 512, 150, white, 80)
+    line([(571, 321), (571, 699)], coral, 56)
+    let arm = NSBezierPath()
+    arm.move(to: point((571, 499)))
+    arm.line(to: point((659, 499)))
+    arm.curve(
+      to: point((758, 598)), controlPoint1: point((716, 499)), controlPoint2: point((758, 541)))
+    arm.line(to: point((758, 657)))
+    rgb(coral).setStroke()
+    arm.lineWidth = 56
+    arm.stroke()
+    nodes([(571, 321), (571, 699), (758, 657)], coral, 64)
+  case 15:
+    let ink = 0x082e36
+    prompt(278, 512, 146, ink, 85)
+    line([(564, 334), (564, 690)], ink, 59)
+    fork(564, 389, (750, 607), ink, 59)
+    nodes([(564, 334), (564, 690), (750, 607)], ink, 70, 26, 0x71f4d3)
+  case 16:
+    prompt(293, 566, 154, white, 78)
+    line([(458, 333), (751, 333)], mint, 53)
+    let arm = NSBezierPath()
+    arm.move(to: point((489, 333)))
+    arm.curve(
+      to: point((711, 622)), controlPoint1: point((635, 333)), controlPoint2: point((534, 622)))
+    rgb(mint).setStroke()
+    arm.lineWidth = 53
+    arm.stroke()
+    nodes([(458, 333), (751, 333), (711, 622)], mint, 60, 22)
+  case 17:
+    line([(432, 512), (552, 512)], mint, 59)
+    let arms = NSBezierPath()
+    for y: CGFloat in [327, 697] {
+      arms.move(to: point((552, 512)))
+      arms.curve(
+        to: point((738, y)), controlPoint1: point((685, 512)), controlPoint2: point((605, y)))
+    }
+    arms.lineWidth = 53
+    rgb(mint).setStroke()
+    arms.stroke()
+    nodes([(738, 327), (738, 697)], mint, 68, 25)
+    prompt(286, 512, 167, white, 85)
+  case 18:
+    let neon = 0x60ffb3
+    NSGraphicsContext.saveGraphicsState()
+    let glow = NSShadow()
+    glow.shadowColor = rgb(neon).withAlphaComponent(0.55)
+    glow.shadowBlurRadius = 33 * NSGraphicsContext.current!.cgContext.ctm.a
+    glow.shadowOffset = .zero
+    glow.set()
+    line([(555, 332), (555, 692)], neon, 39)
+    fork(555, 383, (757, 615), neon, 39)
+    nodes([(555, 332), (555, 692), (757, 615)], neon, 56)
+    NSGraphicsContext.restoreGraphicsState()
+    nodes([(555, 332), (555, 692), (757, 615)], 0x0b211e, 24)
+    prompt(268, 512, 158, white, 61)
+  default: break
+  }
+}
+
+// Terminal window treatments, variations on icon 2.
+func drawConsole(_ variant: Int) {
+  func window(_ rect: NSRect, _ radius: CGFloat, _ low: Int, _ high: Int, _ rim: CGFloat = 6) {
+    let frame = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+    NSGradient(starting: rgb(low), ending: rgb(high))!.draw(in: frame, angle: 80)
+    NSColor.white.withAlphaComponent(0.23).setStroke()
+    frame.lineWidth = rim
+    frame.stroke()
+  }
+  func lights(
+    _ x: CGFloat, _ y: CGFloat, _ radius: CGFloat = 21,
+    _ colors: [Int] = [0xff685f, 0xffc84a, 0x4dd885]
+  ) {
+    for (index, color) in colors.enumerated() {
+      dot((x + CGFloat(index) * radius * 3.2, y), color, radius)
+    }
+  }
+  func prompt(
+    _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: Int, _ weight: CGFloat
+  ) {
+    line([(x, y + h), (x + w, y), (x, y - h)], color, weight)
+  }
+  switch variant {
+  case 19:
+    window(NSRect(x: 164, y: 216, width: 696, height: 592), 94, 0x031b33, 0x093861)
+    lights(253, 728)
+    prompt(302, 464, 159, 121, 0xffffff, 75)
+    line([(552, 343), (711, 343)], 0x61ffdb, 62)
+  case 20:
+    window(NSRect(x: 184, y: 244, width: 656, height: 536), 79, 0x100f2c, 0x33275c)
+    lights(262, 710, 19, [0xff93cd, 0xffce89, 0x7bfee1])
+    prompt(318, 464, 133, 116, 0xcbaaFF, 68)
+    box(535, 317, 144, 236, 20, 0x88f8f2)
+  case 21:
+    window(NSRect(x: 138, y: 138, width: 748, height: 748), 154, 0x0a1017, 0x212c36)
+    lights(257, 773, 26)
+    line([(144, 669), (880, 669)], 0x394550, 7)
+    prompt(292, 433, 162, 132, 0x6df3d1, 78)
+    line([(541, 301), (716, 301)], 0xf8fcff, 68)
+  case 22:
+    window(NSRect(x: 183, y: 236, width: 658, height: 552), 84, 0xe5f2ff, 0xffffff)
+    lights(265, 713, 21)
+    line([(184, 646), (840, 646)], 0xd0e0ef, 8)
+    prompt(312, 445, 141, 108, 0x152f57, 67)
+    line([(545, 337), (697, 337)], 0x1775fa, 64)
+  case 23:
+    window(NSRect(x: 180, y: 236, width: 664, height: 552), 101, 0x230f2a, 0x492241)
+    lights(268, 707, 20, [0xff8280, 0xffb162, 0xffdf9b])
+    prompt(303, 465, 127, 107, 0xff8b6a, 62)
+    prompt(462, 465, 127, 107, 0xffdea0, 62)
+    line([(651, 358), (721, 358)], 0xfff7e5, 55)
+  case 24:
+    window(NSRect(x: 266, y: 318, width: 576, height: 469), 72, 0x72c6cf, 0xd8fffa)
+    window(NSRect(x: 187, y: 236, width: 576, height: 469), 72, 0x091d2d, 0x123948)
+    lights(264, 638, 18)
+    prompt(295, 431, 123, 95, 0x72feda, 60)
+    line([(489, 336), (640, 336)], 0xffffff, 54)
+  case 25:
+    window(NSRect(x: 173, y: 222, width: 678, height: 580), 88, 0x0b1538, 0x1d3368)
+    lights(257, 725, 20)
+    prompt(293, 467, 141, 110, 0xffffff, 65)
+    line([(545, 357), (722, 357)], 0x5cf7da, 39)
+    line([(590, 357), (708, 502), (708, 554)], 0x5cf7da, 39)
+    for pos: Point in [(545, 357), (722, 357), (708, 554)] {
+      dot(pos, 0x5cf7da, 44)
+      dot(pos, 0x142855, 15)
+    }
+  case 26:
+    window(NSRect(x: 171, y: 210, width: 682, height: 604), 127, 0x211914, 0x403128)
+    lights(283, 721, 21, [0xffac43, 0xe67f32, 0xae592a])
+    shape(
+      [(286, 612), (452, 484), (452, 435), (286, 306), (286, 394), (372, 460), (286, 525)],
+      0xffbf58, 6)
+    box(514, 310, 194, 72, 9, 0xffdb8c)
+  default: break
+  }
+}
+
 func design(_ variant: Int) {
   switch variant {
   case 2:
@@ -97,6 +282,8 @@ func design(_ variant: Int) {
     shape([(530, 481), (785, 622), (785, 353), (530, 206)], 0x7d5aff, 26)
     line([(312, 487), (404, 386), (312, 364)], 0x251749, 39)
     line([(610, 332), (720, 394)], 0xffffff, 39)
+  case 11...18: drawBranchMark(variant)
+  case 19...26: drawConsole(variant)
   default: break
   }
 }
@@ -128,6 +315,10 @@ for size in [16, 32, 128, 256, 512] {
         (0, 0), (0x1669dc, 0x64ecfa), (0x312440, 0x696387), (0xbc2434, 0xff8246),
         (0x3726ae, 0x268cff), (0x20c7a1, 0xa2ffe3), (0x0f0c29, 0x34305d),
         (0x12141c, 0x403446), (0xd4d0c8, 0xfffdf8), (0x160e30, 0x5c348b),
+        (0x06191e, 0x144043), (0x071330, 0x194785), (0x1a1239, 0x513f81), (0x131317, 0x393840),
+        (0x35cfae, 0xabffed), (0x0b1525, 0x304457), (0x0a1823, 0x203847), (0x040a0d, 0x192c2e),
+        (0x0463e6, 0x79f7ff), (0x5031ae, 0xce9cff), (0x333b48, 0x82909c), (0x1858d8, 0x87ddff),
+        (0xe34864, 0xffc160), (0x078980, 0x82ffe3), (0x282bc2, 0x559dff), (0xaf5423, 0xffd074),
       ]
       let palette = colors[variant - 1]
       NSGradient(starting: rgb(palette.0), ending: rgb(palette.1))!.draw(in: tile, angle: 80)

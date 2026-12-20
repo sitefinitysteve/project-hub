@@ -39,4 +39,4 @@ Diff previews are unified, capped at 512 KiB per file, and show Git's summary fo
 
 Project Hub looks for local favicons, Apple asset catalogs, NativeScript app resources, Android launcher images and common app icon paths. Use the project menu to choose an image or restore automatic detection.
 
-Run `Scripts/icon-options.sh` to export the ten app designs as PNGs into `dist/Icons`. Set `ICON_VARIANT` from 1 to 10 when building to choose a Dock icon, for example `ICON_VARIANT=6 Scripts/build-app.sh`.
+Run `Scripts/icon-options.sh` to export all 26 app designs as PNGs into `dist/Icons`. Set `ICON_VARIANT` from 1 to 26 when building to choose a Dock icon, for example `ICON_VARIANT=6 Scripts/build-app.sh`.
