@@ -1,0 +1,227 @@
+use super::run;
+use serde::Serialize;
+use std::{
+    collections::HashMap,
+    fs,
+    io::Read,
+    path::{Component, Path, PathBuf},
+};
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Lines {
+    added: u64,
+    removed: u64,
+}
+
+// Keys match Change.key. A null value is binary, an absent key has no usable count.
+type Stats = HashMap<String, Option<Lines>>;
+
+fn tracked(root: &Path, staged: bool, stats: &mut Stats) -> Result<(), String> {
+    let mut args = vec![
+        "diff",
+        "--numstat",
+        "-z",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+    ];
+    if staged {
+        args.push("--cached");
+    }
+    let data = run(root, &args, false)?.0;
+    let prefix = if staged { '+' } else { '-' };
+    let mut records = data.split_terminator('\0');
+    while let Some(record) = records.next() {
+        let mut fields = record.splitn(3, '\t');
+        let (Some(added), Some(removed), Some(path)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        // With -z a rename or copy has an empty path followed by the old and new paths.
+        let path = if path.is_empty() {
+            let Some(new) = records.nth(1) else { break };
+            new
+        } else {
+            path
+        };
+        let lines = match (added, removed) {
+            ("-", "-") => None,
+            _ => {
+                let (Ok(added), Ok(removed)) = (added.parse(), removed.parse()) else {
+                    continue;
+                };
+                Some(Lines { added, removed })
+            }
+        };
+        stats.insert(format!("{prefix}{path}"), lines);
+    }
+    Ok(())
+}
+
+// Git omits untracked files from --numstat. Bound the work on each refresh and
+// avoid launching a separate Git process for every new file.
+fn untracked(root: &Path, paths: Vec<String>, stats: &mut Stats) {
+    let Ok(root) = dunce::canonicalize(root) else {
+        return;
+    };
+    let mut budget = 16 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    for name in paths.into_iter().take(1024) {
+        let relative = Path::new(&name);
+        if !relative
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+        {
+            continue;
+        }
+        let path = root.join(relative);
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.is_file()
+            || meta.len() > budget
+            || !dunce::canonicalize(&path).is_ok_and(|p| p.starts_with(&root))
+        {
+            continue;
+        }
+        bytes.clear();
+        let read =
+            fs::File::open(path).and_then(|file| file.take(meta.len() + 1).read_to_end(&mut bytes));
+        budget -= meta.len();
+        if read.is_err() || bytes.len() as u64 != meta.len() {
+            continue;
+        }
+        let lines = (!bytes[..bytes.len().min(8000)].contains(&0)).then(|| Lines {
+            added: bytes.iter().filter(|&&b| b == b'\n').count() as u64
+                + u64::from(!bytes.is_empty() && !bytes.ends_with(b"\n")),
+            removed: 0,
+        });
+        stats.insert(format!("-{name}"), lines);
+    }
+}
+
+#[tauri::command]
+pub async fn line_stats(
+    root: PathBuf,
+    staged: bool,
+    working: bool,
+    new_files: Vec<String>,
+) -> Result<Stats, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut stats = Stats::new();
+        if staged {
+            tracked(&root, true, &mut stats)?;
+        }
+        if working {
+            tracked(&root, false, &mut stats)?;
+        }
+        if !new_files.is_empty() {
+            untracked(&root, new_files, &mut stats);
+        }
+        Ok(stats)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_staged_and_working_edits_separately_across_a_rename() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let git = |args: &[&str]| run(root, args, false).unwrap();
+        git(&["init", "-q"]);
+        let old = root.join("first name");
+        fs::write(&old, "one\ntwo\nthree\nfour\nfive\n").unwrap();
+        fs::write(root.join("deleted"), "remove\nme").unwrap();
+        git(&["add", "--", "."]);
+        git(&[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "Base",
+        ]);
+        let name = if cfg!(windows) {
+            "--new [name]"
+        } else {
+            "--new\t[name]\n"
+        };
+        let new = root.join(name);
+        fs::rename(old, &new).unwrap();
+        fs::write(&new, "one\ntwo\nthree\nfour\nfive\nsix\n").unwrap();
+        fs::write(root.join("image"), [0, 1, 2]).unwrap();
+        git(&["add", "--", "."]);
+        fs::write(new, "one\ntwo\nthree\nfour\nchanged\n").unwrap();
+        fs::remove_file(root.join("deleted")).unwrap();
+        let stats =
+            tauri::async_runtime::block_on(line_stats(root.into(), true, true, vec![])).unwrap();
+        assert_eq!(
+            stats[&format!("+{name}")],
+            Some(Lines {
+                added: 1,
+                removed: 0
+            })
+        );
+        assert_eq!(
+            stats[&format!("-{name}")],
+            Some(Lines {
+                added: 1,
+                removed: 2
+            })
+        );
+        assert_eq!(
+            stats["-deleted"],
+            Some(Lines {
+                added: 0,
+                removed: 2
+            })
+        );
+        assert_eq!(stats["+image"], None);
+        assert_eq!(stats.len(), 4);
+    }
+
+    #[test]
+    fn counts_untracked_text_without_following_links_or_reading_oversized_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("repo");
+        fs::create_dir(&root).unwrap();
+        fs::write(temp.path().join("outside"), "outside").unwrap();
+        fs::write(root.join("new"), "a\r\nb").unwrap();
+        fs::write(root.join("empty"), "").unwrap();
+        fs::write(root.join("binary"), b"a\0b").unwrap();
+        fs::File::create(root.join("large"))
+            .unwrap()
+            .set_len(17 * 1024 * 1024)
+            .unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("../outside", root.join("link")).unwrap();
+        let names = ["new", "empty", "binary", "large", "../outside", "link"];
+        let mut stats = Stats::new();
+        untracked(&root, names.map(str::to_owned).into(), &mut stats);
+        assert_eq!(
+            stats["-new"],
+            Some(Lines {
+                added: 2,
+                removed: 0
+            })
+        );
+        assert_eq!(
+            stats["-empty"],
+            Some(Lines {
+                added: 0,
+                removed: 0
+            })
+        );
+        assert_eq!(stats["-binary"], None);
+        assert_eq!(stats.len(), 3);
+    }
+}

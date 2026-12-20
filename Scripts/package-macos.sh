@@ -16,3 +16,7 @@ mkdir -p dist/releases
 image="dist/releases/Project-Hub-$version-macOS-arm64.dmg"
 hdiutil create -ov -format UDZO -volname "Project Hub" -srcfolder "$staging" "$image"
 hdiutil verify "$image"
+
+# Ship the same signed .app inside the updater archive and the disk image.
+archive="dist/releases/Project-Hub-$version-macOS-arm64.app.tar.gz"
+COPYFILE_DISABLE=1 tar -czf "$archive" -C "$staging" "Project Hub.app"

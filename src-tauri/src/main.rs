@@ -1,5 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod agents;
+mod backup;
+mod builds;
+mod explorer;
 mod git;
+mod open_in;
 mod terminal;
 mod workspace;
 use tauri::Manager;
@@ -15,17 +20,38 @@ fn show_folder(app: tauri::AppHandle, path: String) -> Result<(), String> {
 }
 fn main() {
     tauri::Builder::default()
+        .manage(agents::Bridge::default())
+        .manage(builds::Monitor::default())
+        .manage(explorer::Monitor::default())
         .manage(terminal::Sessions::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            agents::agent_bridge,
+            builds::watch_builds,
+            builds::clean_build,
+            agents::agent_reply,
+            agents::agent_path,
+            agents::health_check,
             workspace::load,
             workspace::save,
+            backup::import_configuration,
+            backup::export_configuration,
             workspace::folders,
             workspace::discover,
             workspace::icon,
             show_folder,
+            open_in::open_project,
+            explorer::list_folders,
+            explorer::read_text,
+            explorer::save_text,
+            explorer::watch_explorer,
+            explorer::unwatch_explorer,
+            git::explorer_status,
             git::status,
+            git::stats::line_stats,
             git::diff,
             git::markdown,
             git::toggle,
@@ -38,6 +64,7 @@ fn main() {
         .expect("Could not open Project Hub")
         .run(|app, event| {
             if matches!(event, tauri::RunEvent::Exit) {
+                app.state::<agents::Bridge>().shutdown();
                 app.state::<terminal::Sessions>().shutdown()
             }
         });

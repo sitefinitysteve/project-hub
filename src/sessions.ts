@@ -1,4 +1,4 @@
-import { reactive, markRaw } from 'vue'
+import { reactive, markRaw, watch } from 'vue'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { Channel, invoke } from '@tauri-apps/api/core'
@@ -6,17 +6,82 @@ import { getCurrentWindow, UserAttentionType } from '@tauri-apps/api/window'
 import '@xterm/xterm/css/xterm.css'
 import type { CommandSpec, Project } from './model'
 import { title } from './model'
+import { dependencyError, serviceError, terminalTail } from './services'
 
 type Message =
   | { event: 'output' | 'warning'; data: string }
   | { event: 'exit'; data: number }
   | { event: 'changed' }
 type Phase =
-  'Ready' | 'Starting' | 'Running' | 'Stopping' | 'Restarting' | 'Stopped' | 'Exited' | 'Failed'
+  | 'Ready'
+  | 'Waiting'
+  | 'Starting'
+  | 'Running'
+  | 'Stopping'
+  | 'Restarting'
+  | 'Stopped'
+  | 'Exited'
+  | 'Failed'
 export class Session {
   phase: Phase = 'Ready'
   reason = ''
   term?: Terminal
+  exitCode: number | null = null
+  private healthTimer?: number
+  private healthy = false
+  private matched = false
+  private generation = 0
+  get ready() {
+    return (
+      this.phase === 'Running' &&
+      (!this.command.readyText || this.matched) &&
+      (!this.command.healthPath || this.healthy)
+    )
+  }
+  get readiness() {
+    if (this.phase !== 'Running') return ''
+    if (this.command.readyText && !this.matched) return 'Waiting for output'
+    if (this.command.healthPath && !this.healthy) return 'Health check pending'
+    return this.command.readyText || this.command.healthPath ? 'Ready' : ''
+  }
+  logs(limit = 100) {
+    return this.term ? terminalTail(this.term.buffer.active, limit) : ''
+  }
+  private async probe(term: Terminal) {
+    const { serviceUrl: service, healthPath: path } = this.command
+    if (!path || !service) return
+    const healthy = await invoke<boolean>('health_check', { service, path }).catch(() => false)
+    if (term !== this.term || this.phase !== 'Running') return
+    this.healthy = healthy
+    this.healthTimer = window.setTimeout(() => void this.probe(term), healthy ? 5000 : 2000)
+  }
+  async waitReady(seconds: number, cancelled = () => false) {
+    const state = () =>
+      cancelled()
+        ? 'cancelled'
+        : this.ready
+          ? 'ready'
+          : !this.active || (this.phase === 'Stopping' && !this.restartRequested)
+            ? 'stopped'
+            : 'pending'
+    if (state() === 'pending')
+      await new Promise<void>((resolve) => {
+        const finish = () => {
+          clearTimeout(timer)
+          unwatch()
+          resolve()
+        }
+        const timer = window.setTimeout(finish, seconds * 1000)
+        const unwatch = watch(state, (result) => {
+          if (result !== 'pending') finish()
+        })
+      })
+    if (state() !== 'ready')
+      throw new Error(
+        this.command.name +
+          (state() === 'pending' ? ' timed out waiting for readiness' : ' is not running'),
+      )
+  }
   private fit?: FitAddon
   private retry?: number
   private watch?: number
@@ -26,7 +91,7 @@ export class Session {
   private observer?: ResizeObserver
   private host?: HTMLElement
   get active() {
-    return ['Starting', 'Running', 'Stopping', 'Restarting'].includes(this.phase)
+    return ['Waiting', 'Starting', 'Running', 'Stopping', 'Restarting'].includes(this.phase)
   }
   constructor(
     public project: Project,
@@ -52,6 +117,8 @@ export class Session {
     this.fit?.fit()
   }
   dispose() {
+    this.generation++
+    clearTimeout(this.healthTimer)
     clearTimeout(this.watch)
     clearTimeout(this.retry)
     this.observer?.disconnect()
@@ -61,6 +128,31 @@ export class Session {
   async start() {
     if (this.active) return
     this.dispose()
+    this.reason = ''
+    this.exitCode = null
+    this.matched = this.healthy = false
+    const generation = this.generation
+    const cancelled = () => this.generation !== generation
+    try {
+      const error =
+        serviceError(this.command) || dependencyError(this.command, this.project.commands)
+      if (error) throw new Error(error)
+      for (const dependency of this.command.dependencies ?? []) {
+        const other = sessions.get(dependency)
+        if (!other || other.project.id !== this.project.id) throw new Error('Missing dependency')
+        this.phase = 'Waiting'
+        this.reason = 'Waiting for ' + other.command.name
+        if (!other.active) void other.start()
+        await other.waitReady(60, cancelled)
+        if (cancelled()) return
+      }
+    } catch (e) {
+      if (cancelled()) return
+      this.phase = 'Failed'
+      this.reason = String(e)
+      this.notify(this.reason, true)
+      return
+    }
     this.reason = ''
     this.phase = 'Starting'
     this.started = Date.now()
@@ -102,7 +194,19 @@ export class Session {
       if (this.term !== term) return
       switch (msg.event) {
         case 'output':
-          term.write(Uint8Array.from(atob(msg.data), (c) => c.charCodeAt(0)))
+          term.write(
+            Uint8Array.from(atob(msg.data), (c) => c.charCodeAt(0)),
+            this.command.readyText && !this.matched
+              ? () => {
+                  if (
+                    this.term === term &&
+                    this.command.readyText &&
+                    this.logs(500).includes(this.command.readyText)
+                  )
+                    this.matched = true
+                }
+              : undefined,
+          )
           break
         case 'warning':
           this.notify(msg.data, true)
@@ -132,6 +236,7 @@ export class Session {
       if (term !== this.term) return
       if (this.phase === 'Starting') {
         this.phase = 'Running'
+        void this.probe(term)
         void invoke('resize', { id, cols: term.cols, rows: term.rows })
       } else if (this.phase === 'Stopping') await invoke('stop', { id })
     } catch (e) {
@@ -142,6 +247,8 @@ export class Session {
     }
   }
   private exited(code: number) {
+    clearTimeout(this.healthTimer)
+    this.exitCode = code
     clearTimeout(this.watch)
     if (this.phase === 'Stopping') {
       this.phase = 'Stopped'
@@ -166,6 +273,12 @@ export class Session {
     )
   }
   stop(restart = false) {
+    clearTimeout(this.healthTimer)
+    if (this.phase === 'Waiting') {
+      this.generation++
+      this.phase = 'Stopped'
+      this.reason = ''
+    }
     clearTimeout(this.watch)
     clearTimeout(this.retry)
     this.failures = 0

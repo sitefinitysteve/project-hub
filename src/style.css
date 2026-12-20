@@ -259,14 +259,21 @@ button.primary:disabled {
 .xterm .xterm-viewport {
   scrollbar-width: thin;
 }
+.reorder-header,
 .search {
   margin: 0 12px 12px;
-  padding: 0 9px;
   height: 31px;
+  flex: none;
+}
+.reorder-header {
+  justify-content: space-between;
+  padding-left: 4px;
+}
+.search {
+  padding: 0 9px;
   background: #ffffff0f;
   border-radius: 7px;
   color: var(--muted);
-  flex: none;
 }
 .search input {
   flex: 1;
@@ -281,6 +288,37 @@ button.primary:disabled {
   border-top: 1px solid var(--edge);
   flex: 1;
   overflow: auto;
+}
+.project-grip {
+  cursor: grab;
+  touch-action: none;
+  height: 34px;
+}
+.project-grip:active {
+  cursor: grabbing;
+}
+.project-preview {
+  position: fixed;
+  top: 0;
+  left: 0;
+  max-width: 240px;
+  padding: 6px 10px;
+  color: var(--mint);
+  background: #203732;
+  border: 1px solid #66deb966;
+  border-radius: 6px;
+  box-shadow: 0 3px 12px #0005;
+  pointer-events: none;
+  z-index: 10;
+}
+.projects .moving {
+  opacity: 0.5;
+}
+.projects .drop-before {
+  box-shadow: inset 0 2px var(--mint);
+}
+.projects .drop-after {
+  box-shadow: inset 0 -2px var(--mint);
 }
 .projects section {
   padding: 8px;
@@ -305,7 +343,10 @@ button.primary:disabled {
 .project {
   height: 34px;
 }
-.project > button:first-child svg:first-child {
+.project > button:first-child:disabled {
+  color: inherit;
+}
+.project > button:first-child:enabled svg:first-child {
   width: 12px;
   color: var(--muted);
 }
@@ -325,6 +366,22 @@ button.primary:disabled {
 .sub > button:first-child {
   padding-left: 4px;
 }
+.build-footer {
+  position: relative;
+  padding-top: 5px;
+  margin-top: 5px;
+}
+.build-footer::before {
+  content: '';
+  position: absolute;
+  inset: 0 6px auto 25px;
+  border-top: 1px solid var(--edge);
+}
+.build-footer small {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.build-footer .sub,
 .sub.git,
 .sub.mint {
   padding-left: 25px;
@@ -410,14 +467,24 @@ footer {
   color: var(--muted);
   font-size: 12px;
 }
+.sidebar-update {
+  color: var(--mint);
+}
+.sidebar-update svg {
+  width: 17px;
+  height: 17px;
+}
 .sidebar footer {
   background: var(--panel);
   padding: 0 9px;
+  gap: 4px;
   color: #d4d9df;
+}
+.sidebar footer button:first-child {
+  margin-right: auto;
 }
 .sidebar footer small {
   font-size: 11px;
-  white-space: nowrap;
 }
 .empty {
   display: flex;
@@ -441,8 +508,7 @@ footer {
 .empty h1 {
   color: #e5e7eb;
 }
-.welcome img,
-.about img {
+.welcome img {
   width: 96px;
   height: 96px;
 }
@@ -665,17 +731,66 @@ textarea {
   color: var(--mint);
 }
 .about {
-  align-items: center;
-  gap: 8px;
-  width: 334px;
-  padding: 22px;
+  width: min(350px, calc(100vw - 32px));
+  padding: 20px;
+  gap: 18px;
+  overflow-y: auto;
+  background: radial-gradient(ellipse at top left, #66deb914, transparent 65%), var(--panel);
 }
-.about hr {
-  margin: 8px 0;
+.about-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.about-heading img {
+  width: 76px;
+  height: 76px;
+}
+.about-heading h2 {
+  font-size: 21px;
+  letter-spacing: -0.5px;
+  margin-bottom: 4px;
+}
+.about-links {
+  background: #ffffff06;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+.about-links button {
+  width: 100%;
+  padding: 13px 14px;
+  gap: 12px;
+  text-align: left;
+  border-radius: 9px 9px 0 0;
+}
+.about-links button + button {
+  border-top: 1px solid var(--edge);
+  border-radius: 0 0 9px 9px;
+}
+.about-links small {
+  display: block;
+  margin-top: 3px;
+}
+.about-links svg:first-child {
+  width: 17px;
+  height: 17px;
+  color: var(--mint);
+}
+.about-links svg:last-child {
+  margin-left: auto;
+  color: var(--muted);
+  width: 13px;
+  height: 13px;
+}
+.update-actions {
+  display: grid;
+  gap: 8px;
+  text-align: center;
+  line-height: 1.45;
 }
 .about .primary {
-  margin-top: 8px;
-  padding: 0 23px;
+  height: 35px;
+  border-radius: 8px;
 }
 .toast {
   position: fixed;
@@ -698,11 +813,17 @@ textarea {
   align-items: stretch;
   gap: 0;
 }
+.review > .divider {
+  flex: none;
+  touch-action: none;
+}
 .files {
-  width: clamp(180px, 23vw, 270px);
+  flex: none;
+  min-width: 180px;
+  width: min(23vw, 270px);
+  max-width: calc(100% - 320px);
   padding: 0 7px;
   background: var(--bar);
-  border-right: 1px solid var(--edge);
   overflow: auto;
 }
 .group {
@@ -728,9 +849,10 @@ textarea {
   gap: 6px;
   padding-left: 10px;
 }
-.file > button:first-child svg {
-  color: var(--muted);
-  width: 13px;
+.file-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
 }
 .file small {
   font-size: 11px;
@@ -766,9 +888,6 @@ textarea {
   user-select: text;
 }
 @media (max-width: 1010px) {
-  .heading .branch {
-    display: none;
-  }
   .segments button {
     padding-inline: 7px;
   }

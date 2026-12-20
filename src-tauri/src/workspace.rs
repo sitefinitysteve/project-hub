@@ -6,6 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use tauri::Manager;
+mod t3;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -14,6 +15,10 @@ pub struct Project {
     pub path: String,
     pub alias: Option<String>,
     pub icon_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor_app: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_manager_app: Option<String>,
     pub commands: Vec<Command>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,9 +32,19 @@ pub struct Command {
     pub auto_restart: bool,
     pub notifications: String,
     pub patterns: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub service_url: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub health_path: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ready_text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dependencies: Vec<String>,
 }
 
-fn config(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub fn config(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     #[cfg(debug_assertions)]
     if let Some(path) = std::env::var_os("PROJECT_HUB_TEST_CONFIG") {
         return Ok(path.into());
@@ -41,10 +56,13 @@ fn config(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .join("projects.json"))
 }
 fn write_config(path: &Path, projects: &[Project]) -> Result<(), String> {
+    write_json(path, projects)
+}
+pub fn write_json(path: &Path, data: &(impl Serialize + ?Sized)) -> Result<(), String> {
     let dir = path.parent().ok_or("Invalid settings path")?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
-    serde_json::to_writer_pretty(&mut temp, projects).map_err(|e| e.to_string())?;
+    serde_json::to_writer_pretty(&mut temp, data).map_err(|e| e.to_string())?;
     temp.persist(path).map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -118,7 +136,7 @@ fn children(dir: &Path) -> Vec<PathBuf> {
 pub struct Manifest {
     directory: String,
     file: String,
-    runner: String,
+    runner: Option<String>,
     scripts: Vec<(String, String)>,
 }
 fn manager(dir: &Path, manifest: &Value, fallback: &str) -> String {
@@ -146,6 +164,15 @@ fn manager(dir: &Path, manifest: &Value, fallback: &str) -> String {
 }
 #[tauri::command]
 pub async fn discover(path: PathBuf) -> Vec<Manifest> {
+    let home = std::env::var_os("T3CODE_HOME")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|p| p.join(".t3")));
+    tauri::async_runtime::spawn_blocking(move || scan(path, home.as_deref()))
+        .await
+        .unwrap_or_default()
+}
+fn scan(path: PathBuf, t3_home: Option<&Path>) -> Vec<Manifest> {
     let mut dirs = children(&path);
     for name in ["apps", "packages", "services"] {
         let base = path.join(name);
@@ -154,7 +181,15 @@ pub async fn discover(path: PathBuf) -> Vec<Manifest> {
         }
     }
     dirs.insert(0, path.clone());
-    let mut result = vec![];
+    let mut result = Vec::new();
+    if let Some(scripts) = t3_home.and_then(|home| t3::scripts(home, &path)) {
+        result.push(Manifest {
+            directory: String::new(),
+            file: "T3 Code".into(),
+            runner: None,
+            scripts,
+        });
+    }
     let mut fallback = manager(&path, &Value::Null, "npm");
     for dir in dirs {
         for file in ["package.json", "composer.json"] {
@@ -212,7 +247,7 @@ pub async fn discover(path: PathBuf) -> Vec<Manifest> {
                         .to_string_lossy()
                         .replace('\\', "/"),
                     file: file.into(),
-                    runner,
+                    runner: Some(runner),
                     scripts,
                 })
             }
@@ -314,9 +349,9 @@ mod tests {
             )
             .unwrap();
         }
-        let catalog = tauri::async_runtime::block_on(discover(root.into()));
+        let catalog = scan(root.into(), Some(config.path()));
         assert_eq!(catalog.len(), 2);
-        assert_eq!(catalog[0].runner, "pnpm");
+        assert_eq!(catalog[0].runner.as_deref(), Some("pnpm"));
         assert_eq!(catalog[1].directory, "apps/api");
         assert_eq!(catalog[1].scripts[0].1, "one → two");
         fs::write(

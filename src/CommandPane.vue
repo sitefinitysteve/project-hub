@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch, onBeforeUnmount, onMounted } from 'vue'
+import { computed, ref, watch, watchPostEffect, onBeforeUnmount, onMounted } from 'vue'
 import { Terminal } from '@lucide/vue'
 import { sessions } from './sessions'
+import { observeWebgl } from './webgl'
 
 const props = defineProps<{
   id: string
   active: boolean
+  hardwareAcceleration: boolean
   mod: string
 }>()
 const emit = defineEmits<{ focus: [] }>()
@@ -32,6 +34,10 @@ watch(
   { flush: 'post' },
 )
 watch([() => props.active, () => session.value.term], focusTerminal, { flush: 'post' })
+watchPostEffect((onCleanup) => {
+  const term = session.value?.term
+  if (props.hardwareAcceleration && host.value && term) onCleanup(observeWebgl(host.value, term))
+})
 onBeforeUnmount(() => session.value?.attach())
 </script>
 <template>
@@ -48,7 +54,12 @@ onBeforeUnmount(() => session.value?.attach())
       <div class="spacer" data-tauri-drag-region />
     </header>
     <div class="console" ref="host" v-show="session.term" @click="session.term?.focus()"></div>
-    <div v-if="!session.term" class="empty">
+    <div v-if="!session.term && session.reason" class="empty">
+      <Terminal />
+      <h2>{{ session.phase }}</h2>
+      {{ session.reason }}
+    </div>
+    <div v-else-if="!session.term" class="empty">
       <Terminal />
       <h2>Ready to run</h2>
       {{
@@ -59,7 +70,7 @@ onBeforeUnmount(() => session.value?.attach())
     </div>
     <footer>
       <i class="dot" :class="session.phase" />{{ session.phase }}
-      <small class="ellipsis">{{ session.reason }}</small>
+      <small class="ellipsis">{{ session.readiness || session.reason }}</small>
       <span class="spacer" /><small class="ellipsis" :title="command.directory || project.path">{{
         command.directory || project.path
       }}</small>

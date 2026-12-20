@@ -7,21 +7,35 @@ export interface CommandSpec {
   autoRestart: boolean
   notifications: 'All' | 'Important' | 'None'
   patterns: string[]
+  description?: string
+  serviceUrl?: string
+  healthPath?: string
+  readyText?: string
+  dependencies?: string[]
 }
 export interface Project {
   id: string
   path: string
   alias?: string | null
   iconPath?: string | null
+  editorApp?: string | null
+  fileManagerApp?: string | null
   commands: CommandSpec[]
 }
 export interface Manifest {
   directory: string
-  runner: string
+  runner: string | null
   file: string
   scripts: [string, string][]
 }
 export const basename = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() || path
+export const appTargets = ['editorApp', 'fileManagerApp'] as const
+type AppTarget = (typeof appTargets)[number]
+export function appName(project: Pick<Project, AppTarget>, target: AppTarget, windows: boolean) {
+  const path = project[target]
+  if (path) return basename(path).replace(/\.(app|exe)$/i, '')
+  return target === 'editorApp' ? 'VS Code' : windows ? 'Explorer' : 'Finder'
+}
 export const title = (p: Project) => p.alias || basename(p.path)
 export const newCommand = (): CommandSpec => ({
   id: crypto.randomUUID(),
@@ -37,28 +51,36 @@ export function quote(name: string, windows: boolean) {
   if (/^[a-z0-9._:/-]+$/i.test(name)) return name
   return "'" + name.replaceAll("'", windows ? "''" : "'\\''") + "'"
 }
-export function imported(m: Manifest, key: string, windows: boolean) {
-  const script = m.runner + ' run ' + quote(key, windows)
+export function imported(m: Manifest, [key, body]: [string, string], windows: boolean) {
+  const script = m.runner ? m.runner + ' run ' + quote(key, windows) : body
   return {
     ...newCommand(),
-    name: script + (m.directory ? ' · ' + m.directory : ''),
+    name: m.runner ? script + (m.directory ? ' · ' + m.directory : '') : key,
     script,
     directory: m.directory,
   }
 }
-export function alreadySaved(p: Project, m: Manifest, key: string, windows: boolean) {
-  const argument = quote(key, windows)
-  const choices = [m.runner + ' run ' + argument]
-  if (m.runner !== 'npm' || ['start', 'stop', 'restart', 'test'].includes(key))
-    choices.push(m.runner + ' ' + argument)
-  if (['npm', 'composer'].includes(m.runner)) choices.push(m.runner + ' run-script ' + argument)
+
+// Compare the command that will run, even when T3 gives a package script a different name.
+export function commandKey(root: string, command: CommandSpec) {
   const normalize = (dir: string) =>
     dir.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/$/, '')
-  return p.commands.some(
-    (c) =>
-      choices.includes(c.script.trim()) &&
-      [m.directory, normalize(p.path + '/' + m.directory)].includes(normalize(c.directory)),
-  )
+  const dir = normalize(command.directory)
+  const base = normalize(root)
+  const script = command.script
+    .trim()
+    .replace(/^npm run-script /, 'npm run ')
+    .replace(/^npm run (start|stop|restart|test)$/, 'npm $1')
+    .replace(/^(bun|yarn|pnpm) run /, '$1 ')
+    .replace(/^composer run(?:-script)? /, 'composer ')
+  return JSON.stringify([
+    dir === base || dir === '.'
+      ? ''
+      : dir.startsWith(base + '/')
+        ? dir.slice(base.length + 1)
+        : dir,
+    script,
+  ])
 }
 export interface Change {
   path: string
@@ -92,5 +114,9 @@ export function parseStatus(data: string) {
     if (![' ', '?'].includes(pair[0])) push(pair[0], true)
     if (pair[1] !== ' ') push(pair[1] === '?' ? 'U' : pair[1], false)
   }
-  return { branch: head.slice(3).split('...')[0], files }
+  const branch = head
+    .slice(3)
+    .split('...')[0]
+    .replace(/^No commits yet on /, '')
+  return { branch: branch === 'HEAD (no branch)' ? 'Detached HEAD' : branch, files }
 }

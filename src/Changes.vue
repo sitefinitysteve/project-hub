@@ -1,23 +1,17 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
+import { ref, shallowRef, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import {
-  GitBranch,
-  RefreshCw,
-  File,
-  Plus,
-  Minus,
-  ChevronRight,
-  ChevronDown,
-  Columns2,
-  Rows3,
-  PanelRight,
-} from '@lucide/vue'
-import { parseStatus, title, basename, type Change, type Project } from './model'
+import { GitBranch, RefreshCw, ChevronRight, Columns2, Rows3, PanelRight } from '@lucide/vue'
+import ChangedFiles from './ChangedFiles.vue'
+import { parseStatus, title, type Change, type Project } from './model'
+import { diffModes, savedDiffView } from './configuration'
+import { useFilesWidth } from './useFilesWidth'
 import Patch from './Patch.vue'
+import LineCounts from './LineCounts.vue'
+import { readLineStats, changeSummary, type ChangeSummary, type Stats } from './gitStats'
 const Markdown = defineAsyncComponent(() => import('./Markdown.vue'))
 const props = defineProps<{ project: Project }>()
-const emit = defineEmits<{ error: [string] }>()
+const emit = defineEmits<{ error: [string]; summary: [path: string, summary?: ChangeSummary] }>()
 const root = ref(''),
   branch = ref(''),
   files = ref<Change[]>([]),
@@ -25,8 +19,9 @@ const root = ref(''),
   problem = ref(''),
   busy = ref(false),
   ready = ref(false)
-const modes = ['Unified', 'Split', 'Full File']
-const mode = ref(modes.find((m) => m === localStorage.getItem('view')) || 'Unified')
+const mode = ref(savedDiffView())
+const { filesWidth, resizeFiles, resetFilesWidth } = useFilesWidth('changesFilesWidth')
+
 const current = computed(() => files.value.find((f) => f.key === selected.value))
 const markdown = computed(() => /\.(md|markdown|mdown|mkd)$/i.test(current.value?.path ?? ''))
 const documentViews = ['Diff', 'Raw', 'Preview'] as const
@@ -34,14 +29,8 @@ const view = ref<(typeof documentViews)[number]>('Diff')
 const reading = computed(() => markdown.value && view.value !== 'Diff')
 const source = ref<string>()
 const readError = ref('')
-const hidden = ref(new Set<boolean>())
-const groups = computed(() =>
-  [true, false].map((staged) => ({
-    staged,
-    name: staged ? 'Staged' : 'Changes',
-    items: files.value.filter((f) => f.staged === staged),
-  })),
-)
+const stats = shallowRef<Stats>()
+const summary = computed(() => changeSummary(files.value, stats.value))
 type Preview = { text: string; truncated: boolean; compact: boolean }
 const patch = ref<Preview>()
 function clearPreview() {
@@ -49,10 +38,19 @@ function clearPreview() {
   source.value = undefined
   readError.value = ''
 }
-let seq = 0,
+let refreshing = false,
+  seq = 0,
+  previewSeq = 0,
   timer: number
+async function refreshStats(n: number, dir: string, changes: Change[]) {
+  const next = await readLineStats(dir, changes)
+  if (n !== seq) return
+  stats.value = next
+  emit('summary', props.project.path, summary.value)
+}
 async function refresh() {
   const n = ++seq
+  refreshing = true
   try {
     const [dir, data] = await invoke<[string, string]>('status', { path: props.project.path })
     if (n !== seq) return
@@ -63,19 +61,34 @@ async function refresh() {
     problem.value = ''
     ready.value = true
     if (!current.value) {
-      selected.value = groups.value.flatMap((g) => g.items)[0]?.key || ''
+      selected.value = repo.files.find((f) => f.staged)?.key ?? repo.files[0]?.key ?? ''
       clearPreview()
     }
-    const file = current.value
+    await Promise.all([refreshStats(n, dir, repo.files), refreshPreview()])
+  } catch (e) {
+    if (n === seq) {
+      problem.value = String(e)
+      branch.value = ''
+      emit('summary', props.project.path)
+    }
+  } finally {
+    if (n === seq) refreshing = false
+  }
+}
+async function refreshPreview() {
+  const n = ++previewSeq
+  const dir = root.value
+  const file = current.value
+  try {
     if (file && reading.value) {
       try {
         const text = await invoke<string>('markdown', { root: dir, file })
-        if (n === seq) {
+        if (n === previewSeq) {
           source.value = text
           readError.value = ''
         }
       } catch (e) {
-        if (n === seq) readError.value = String(e)
+        if (n === previewSeq) readError.value = String(e)
       }
     } else if (file) {
       const next = await invoke<Preview>('diff', {
@@ -83,30 +96,33 @@ async function refresh() {
         file,
         full: mode.value === 'Full File',
       })
-      if (n === seq && (patch.value?.text !== next.text || patch.value.compact !== next.compact))
+      if (
+        n === previewSeq &&
+        (patch.value?.text !== next.text || patch.value.compact !== next.compact)
+      )
         patch.value = next
     }
   } catch (e) {
-    if (n === seq) problem.value = String(e)
+    if (n === previewSeq) problem.value = String(e)
   }
 }
 function choose(f: Change) {
   if (current.value?.key !== f.key) {
     selected.value = f.key
     clearPreview()
-    void refresh()
+    void refreshPreview()
   }
 }
 async function toggle(file: Change) {
   if (busy.value || file.status === '!') return
   busy.value = true
   ++seq
+  ++previewSeq
   try {
     await invoke('toggle', { root: root.value, file })
     if (selected.value === file.key) {
       selected.value = (file.staged ? '-' : '+') + file.path
       clearPreview()
-      hidden.value.delete(!file.staged)
     }
   } catch (e) {
     emit('error', String(e))
@@ -118,15 +134,15 @@ async function toggle(file: Change) {
 watch(view, (next, previous) => {
   if (next !== 'Diff' && previous !== 'Diff') return
   clearPreview()
-  void refresh()
+  void refreshPreview()
 })
 watch(mode, () => {
   localStorage.setItem('view', mode.value)
   patch.value = undefined
-  void refresh()
+  void refreshPreview()
 })
 function tick() {
-  if (!busy.value && document.hasFocus()) void refresh()
+  if (!refreshing && !busy.value && document.hasFocus()) void refresh()
 }
 onMounted(() => {
   void refresh()
@@ -135,6 +151,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   ++seq
+  ++previewSeq
   clearInterval(timer)
   window.removeEventListener('focus', tick)
 })
@@ -142,20 +159,32 @@ defineExpose({ refresh })
 </script>
 <template>
   <header class="heading" data-tauri-drag-region>
-    <span class="muted ellipsis" :title="project.path">{{ title(project) }}</span><ChevronRight /><b
-      >Changes</b
-    ><span class="spacer" data-tauri-drag-region />
-    <span class="branch muted ellipsis" :title="branch"><GitBranch /> {{ branch }}</span>
+    <span class="project-name muted ellipsis" :title="project.path">{{ title(project) }}</span>
+    <ChevronRight class="trail" />
+    <b>Changes</b>
+    <span class="spacer" data-tauri-drag-region />
+    <span v-if="branch" class="branch muted ellipsis" :title="branch"
+      ><GitBranch /> {{ branch }}</span
+    >
+    <div
+      v-if="ready && !problem"
+      class="summary"
+      title="Distinct files and combined staged and working tree changes"
+    >
+      <span>{{ summary.files }} {{ summary.files === 1 ? 'file' : 'files' }}</span>
+      <LineCounts :lines="summary.lines" />
+    </div>
     <div v-if="!reading" class="segments">
       <button
-        v-for="(m, i) in modes"
+        v-for="(m, i) in diffModes"
         :key="m"
         :class="{ selected: mode === m }"
         @click="mode = m"
         :title="m"
+        :aria-label="m"
         :aria-pressed="mode === m"
       >
-        <component :is="[Rows3, Columns2, PanelRight][i]" />{{ m }}
+        <component :is="[Rows3, Columns2, PanelRight][i]" /><span class="mode-name">{{ m }}</span>
       </button>
     </div>
     <button title="Refresh changes" @click="refresh"><RefreshCw /></button>
@@ -165,47 +194,21 @@ defineExpose({ refresh })
     {{ ready ? 'Working tree clean' : 'Reading Git status…' }}
   </div>
   <div v-else class="review">
-    <aside class="files">
-      <section v-for="group in groups" :key="group.name">
-        <button
-          class="group"
-          @click="hidden.has(group.staged) ? hidden.delete(group.staged) : hidden.add(group.staged)"
-        >
-          <component :is="hidden.has(group.staged) ? ChevronRight : ChevronDown" />{{ group.name
-          }}<span class="spacer" />{{ group.items.length }}
-        </button>
-        <template v-if="!hidden.has(group.staged)">
-          <div
-            v-for="f in group.items"
-            :key="f.key"
-            class="file row"
-            :class="{ chosen: selected === f.key }"
-          >
-            <button @click="choose(f)" :title="(f.original ? f.original + ' → ' : '') + f.path">
-              <File /><span class="ellipsis">{{ basename(f.path) }}</span
-              ><small class="ellipsis">{{ f.path.slice(0, f.path.lastIndexOf('/') + 1) }}</small>
-            </button>
-            <button
-              :disabled="busy || f.status === '!'"
-              @click="toggle(f)"
-              class="file-action"
-              :class="'status-' + f.status"
-              :title="
-                f.status === '!'
-                  ? 'Resolve conflict in your editor'
-                  : f.staged
-                    ? 'Unstage file'
-                    : 'Stage file'
-              "
-            >
-              <b>{{ f.status }}</b><component
-                v-if="f.status !== '!'"
-                :is="f.staged ? Minus : Plus"
-              />
-            </button></div
-        ></template>
-      </section>
-    </aside>
+    <ChangedFiles
+      :files="files"
+      :selected="current?.key"
+      :stats="stats"
+      :busy="busy"
+      :style="{ width: filesWidth && filesWidth + 'px' }"
+      @choose="choose"
+      @toggle="toggle"
+    />
+    <div
+      class="divider"
+      title="Drag to resize · Double-click to reset"
+      @pointerdown="resizeFiles"
+      @dblclick="resetFilesWidth"
+    ></div>
     <div class="review-body" v-if="current">
       <div class="file-heading">
         <span class="ellipsis" :title="current.path">{{ current.path }}</span><span
@@ -247,3 +250,35 @@ defineExpose({ refresh })
     }}
   </footer>
 </template>
+
+<style scoped>
+.heading {
+  container-type: inline-size;
+}
+.heading .branch {
+  max-width: 220px;
+  flex-shrink: 1;
+}
+.summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  white-space: nowrap;
+  padding: 0 4px 0 12px;
+  border-left: 1px solid var(--edge);
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width: 765px) {
+  .project-name,
+  .trail {
+    display: none;
+  }
+}
+@container (max-width: 630px) {
+  .mode-name {
+    display: none;
+  }
+}
+</style>

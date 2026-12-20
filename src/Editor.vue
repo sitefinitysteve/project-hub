@@ -6,13 +6,14 @@ import { invoke } from '@tauri-apps/api/core'
 import {
   basename,
   title,
-  alreadySaved,
+  commandKey,
   imported,
   newCommand,
   type Manifest,
   type Project,
   type CommandSpec,
 } from './model'
+import { dependencyError, serviceError } from './services'
 const props = defineProps<{
   project: Project
   mode: 'edit' | 'rename' | 'import'
@@ -25,6 +26,18 @@ const view = ref(props.mode)
 const alias = ref(title(props.project))
 const draft = ref(
   props.command ? { ...props.command, patterns: [...props.command.patterns] } : newCommand(),
+)
+draft.value.dependencies = [...(props.command?.dependencies ?? [])]
+const others = computed(() => props.project.commands.filter((c) => c.id !== draft.value.id))
+const serviceIssue = computed(
+  () => serviceError(draft.value) || dependencyError(draft.value, props.project.commands),
+)
+const showService = !!(
+  serviceIssue.value ||
+  draft.value.serviceUrl ||
+  draft.value.description ||
+  draft.value.readyText ||
+  draft.value.dependencies.length
 )
 const pattern = ref(''),
   search = ref('')
@@ -60,18 +73,26 @@ async function scan() {
     loading.value = false
   }
 }
-const keyOf = (m: Manifest, key: string) => JSON.stringify([m.file, m.directory, key])
-const groups = computed(() =>
-  catalog.value.map((m) => ({
+const groups = computed(() => {
+  const keyOf = (c: CommandSpec) => commandKey(props.project.path, c)
+  const saved = new Set(props.project.commands.map(keyOf))
+  return catalog.value.map((m) => ({
     m,
-    rows: m.scripts.map(([name, body]) => ({
-      name,
-      body,
-      saved: alreadySaved(props.project, m, name, props.windows),
-      key: keyOf(m, name),
-    })),
-  })),
-)
+    rows: m.scripts.map((entry, index) => {
+      const [name, body] = entry
+      const command = imported(m, entry, props.windows)
+      const key = keyOf(command)
+      return {
+        name,
+        body,
+        command,
+        key,
+        id: JSON.stringify([m.file, m.directory, index]),
+        saved: saved.has(key),
+      }
+    }),
+  }))
+})
 function matches(text: string) {
   return text.toLowerCase().includes(search.value.toLowerCase())
 }
@@ -83,24 +104,24 @@ const visible = computed(() =>
     }))
     .filter((g) => g.rows.length),
 )
-const choices = computed(() =>
-  groups.value.flatMap((g) =>
-    g.rows
-      .filter((r) => !r.saved && selected.value.has(r.key))
-      .map((r) => ({ m: g.m, key: r.name })),
-  ),
-)
+const choices = computed(() => {
+  const picked = new Map<string, CommandSpec>()
+  for (const { rows } of groups.value) {
+    for (const row of rows) {
+      if (!row.saved && selected.value.has(row.id) && !picked.has(row.key))
+        picked.set(row.key, row.command)
+    }
+  }
+  return picked
+})
 function submit() {
   if (view.value === 'rename') {
     const name = alias.value.trim()
     emit('save', { alias: name === basename(props.project.path) ? null : name || null })
   } else if (view.value === 'import') {
-    if (choices.value.length)
+    if (choices.value.size)
       emit('save', {
-        commands: [
-          ...props.project.commands,
-          ...choices.value.map((c) => imported(c.m, c.key, props.windows)),
-        ],
+        commands: [...props.project.commands, ...choices.value.values()],
       })
   } else {
     addPattern()
@@ -109,7 +130,7 @@ function submit() {
       name: draft.value.name.trim(),
       directory: draft.value.directory.trim(),
     }
-    if (!c.name || !c.script.trim()) return
+    if (!c.name || !c.script.trim() || serviceIssue.value) return
     emit('save', {
       commands: props.command
         ? props.project.commands.map((old) => (old.id === c.id ? c : old))
@@ -187,6 +208,35 @@ onMounted(() => {
         </div>
       </div>
       <hr />
+      <details class="service" :open="showService">
+        <summary>Service &amp; dependencies</summary>
+        <label
+          >Description<input v-model.trim="draft.description" placeholder="Processes queued emails"
+        /></label>
+        <label
+          >Service URL<input v-model.trim="draft.serviceUrl" placeholder="http://localhost:8000"
+        /></label>
+        <label
+          >Health check path<input v-model.trim="draft.healthPath" placeholder="/health" />
+          <small>Checks for an HTTP 2xx response while the command runs.</small></label
+        >
+        <label
+          >Ready when output contains<input
+            v-model="draft.readyText"
+            placeholder="Server running"
+          />
+          <small>If you set both checks, both must pass.</small></label
+        >
+        <template v-if="others.length">
+          <p>Start these commands first</p>
+          <label v-for="other in others" :key="other.id" class="option"
+            ><span class="ellipsis" :title="other.script">{{ other.name }}</span
+            ><input type="checkbox" v-model="draft.dependencies" :value="other.id"
+          /></label>
+        </template>
+        <small v-if="serviceIssue" role="alert">{{ serviceIssue }}</small>
+      </details>
+      <hr />
       <label
         >File watching<small>Restart when matching files change in the working directory.</small>
         <div class="inline">
@@ -219,10 +269,10 @@ onMounted(() => {
             ? 'Reading scripts…'
             : catalog.length
               ? 'No matching scripts'
-              : 'No scripts found in package.json or composer.json.'
+              : 'No scripts found in T3 Code, package.json or composer.json.'
         }}
       </div>
-      <section v-for="{ m, rows } in visible">
+      <section v-for="{ m, rows } in visible" :key="m.directory + m.file">
         <div class="option">
           <b class="ellipsis">{{ [m.directory, m.file].filter(Boolean).join('/') }}</b><select
             aria-label="Package manager"
@@ -232,12 +282,20 @@ onMounted(() => {
             <option v-for="runner in ['npm', 'bun', 'pnpm', 'yarn']">{{ runner }}</option>
           </select>
         </div>
-        <label v-for="r in rows" class="script" :key="r.key"
-          ><input type="checkbox" v-model="selected" :value="r.key" :disabled="r.saved" />
+        <label v-for="r in rows" class="script" :key="r.id"
+          ><input
+            type="checkbox"
+            v-model="selected"
+            :value="r.id"
+            :disabled="r.saved || (choices.has(r.key) && !selected.has(r.id))"
+          />
           <div class="ellipsis">
             <b>{{ r.name }}</b><small class="mono ellipsis" :title="r.body">{{ r.body }}</small>
           </div>
-          <span class="spacer" /><small v-if="r.saved">Added</small></label
+          <span class="spacer" /><small v-if="r.saved">Added</small>
+          <small v-else-if="choices.has(r.key) && !selected.has(r.id)"
+            >Selected elsewhere</small
+          ></label
         >
       </section>
     </div>
@@ -257,13 +315,13 @@ onMounted(() => {
         class="primary"
         :disabled="
           view === 'import'
-            ? !choices.length
-            : view === 'edit' && (!draft.script.trim() || !draft.name.trim())
+            ? !choices.size
+            : view === 'edit' && (!draft.script.trim() || !draft.name.trim() || !!serviceIssue)
         "
       >
         <Check />{{
           view === 'import'
-            ? 'Import ' + (choices.length || '')
+            ? 'Import ' + (choices.size || '')
             : view === 'edit' && !command
               ? 'Add Command'
               : 'Save'
@@ -272,3 +330,17 @@ onMounted(() => {
     </footer>
   </form>
 </template>
+
+<style scoped>
+.service summary {
+  cursor: pointer;
+}
+.service label,
+.service p {
+  margin-top: 12px;
+}
+.service [role='alert'] {
+  color: #ffae9c;
+  margin-top: 10px;
+}
+</style>

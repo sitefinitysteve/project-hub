@@ -1,3 +1,4 @@
+pub mod stats;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -6,7 +7,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-const PREVIEW_LIMIT: u64 = 512 * 1024;
+pub const PREVIEW_LIMIT: u64 = 512 * 1024;
 
 fn run_bytes(dir: &Path, args: &[&str], diff: bool) -> Result<(Vec<u8>, bool), String> {
     #[cfg(windows)]
@@ -80,6 +81,40 @@ fn run(dir: &Path, args: &[&str], diff: bool) -> Result<(String, bool), String> 
     Ok((text, truncated))
 }
 
+fn porcelain(path: &Path) -> Result<String, String> {
+    run(
+        path,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--branch",
+            "--untracked-files=all",
+            "--",
+            ".",
+        ],
+        false,
+    )
+    .map(|(data, _)| data)
+}
+
+// Porcelain paths are repository-relative even when the project is a subfolder.
+fn scoped_status(path: &Path) -> Result<Option<(String, String)>, String> {
+    let prefix = match run(path, &["rev-parse", "--show-prefix"], false) {
+        Ok((prefix, _)) => prefix.strip_suffix('\n').unwrap_or(&prefix).to_owned(),
+        Err(e) if e.starts_with("fatal: not a git repository") => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    Ok(Some((prefix, porcelain(path)?)))
+}
+
+#[tauri::command]
+pub async fn explorer_status(path: PathBuf) -> Result<Option<(String, String)>, String> {
+    tauri::async_runtime::spawn_blocking(move || scoped_status(&path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn status(path: PathBuf) -> Result<(String, String), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -87,18 +122,7 @@ pub async fn status(path: PathBuf) -> Result<(String, String), String> {
             .0
             .trim_end_matches(['\r', '\n'])
             .to_owned();
-        let data = run(
-            Path::new(&root),
-            &[
-                "status",
-                "--porcelain=v1",
-                "-z",
-                "--branch",
-                "--untracked-files=all",
-            ],
-            false,
-        )?
-        .0;
+        let data = porcelain(Path::new(&root))?;
         Ok((root, data))
     })
     .await
@@ -255,6 +279,22 @@ pub async fn toggle(root: PathBuf, file: File) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn explorer_scopes_changes_to_the_open_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        assert!(scoped_status(root).unwrap().is_none());
+        run(root, &["init", "-q"], false).unwrap();
+        let project = root.join("app [1]");
+        std::fs::create_dir(&project).unwrap();
+        std::fs::write(root.join("other"), "outside").unwrap();
+        std::fs::write(project.join("--file"), "inside").unwrap();
+        let (prefix, status) = scoped_status(&project).unwrap().unwrap();
+        assert_eq!(prefix, "app [1]/");
+        assert!(status.contains("?? app [1]/--file\0"));
+        assert!(!status.contains("other"));
+    }
+
     #[test]
     fn markdown_uses_the_selected_git_version() {
         let temp = tempfile::tempdir().unwrap();
