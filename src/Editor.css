@@ -1,0 +1,11 @@
+.service summary {
+  cursor: pointer;
+}
+.service label,
+.service p {
+  margin-top: 12px;
+}
+.service [role='alert'] {
+  color: #ffae9c;
+  margin-top: 10px;
+}

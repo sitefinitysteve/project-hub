@@ -1,0 +1,17 @@
+.editor-host {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+  user-select: text;
+}
+.modified,
+.warning {
+  color: #edb75c;
+  font-size: 12px;
+}
+.warning {
+  padding: 9px 14px;
+  background: #edb75c10;
+  overflow-wrap: anywhere;
+}

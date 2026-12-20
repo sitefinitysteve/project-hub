@@ -8,7 +8,7 @@ use std::{
 pub(super) const RUST_STORAGE: &str = "Protected Cargo or rustup storage.";
 const CUSTOM: &str = "Only the workspace’s standard target folder can be deleted.";
 
-fn rust_homes() -> impl Iterator<Item = PathBuf> {
+pub(super) fn rust_homes() -> impl Iterator<Item = PathBuf> {
     let defaults = env::home_dir()
         .into_iter()
         .flat_map(|home| [home.join(".cargo"), home.join(".rustup")]);
@@ -19,7 +19,7 @@ fn rust_homes() -> impl Iterator<Item = PathBuf> {
     defaults.chain(configured)
 }
 
-fn overlaps_storage(path: &Path, homes: impl Iterator<Item = PathBuf>) -> bool {
+pub(super) fn overlaps_storage(path: &Path, homes: impl Iterator<Item = PathBuf>) -> bool {
     if path
         .iter()
         .any(|name| name.eq_ignore_ascii_case(".cargo") || name.eq_ignore_ascii_case(".rustup"))

@@ -19,6 +19,9 @@
 * {
   box-sizing: border-box;
 }
+[hidden] {
+  display: none !important;
+}
 body,
 h1,
 h2,

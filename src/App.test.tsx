@@ -1,0 +1,163 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { configure } from 'mobx'
+import { invoke, type Channel } from '@tauri-apps/api/core'
+import { sessions } from './sessions'
+import { newCommand } from './model'
+import App from './App'
+import type { Usage } from './builds'
+
+vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tauri-apps/api/core')>()),
+  invoke: vi.fn(),
+  Channel: class {
+    id = 1
+  },
+}))
+vi.mock('@tauri-apps/api/app', () => ({ getVersion: async () => '1.0.0' }))
+vi.mock('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => ({
+    onCloseRequested: async () => vi.fn(),
+    onDragDropEvent: async () => vi.fn(),
+  }),
+}))
+vi.mock('@tauri-apps/api/menu', () => ({
+  CheckMenuItem: { new: async () => ({}) },
+  Menu: { new: async () => ({ setAsAppMenu: vi.fn(), setAsWindowMenu: vi.fn() }) },
+}))
+vi.mock('@xterm/xterm', () => ({ Terminal: class {} }))
+vi.mock('./monaco', () => ({
+  openEditor: (_el: HTMLElement, _path: string, text: string, change: (v: number) => void) => {
+    const input = document.createElement('textarea')
+    input.value = text
+    input.setAttribute('aria-label', 'Mock editor')
+    input.oninput = () => change(2)
+    _el.append(input)
+    return {
+      version: () => 1,
+      text: () => input.value,
+      dispose: () => input.remove(),
+      focus: () => input.focus(),
+    }
+  },
+}))
+const ipc = vi.mocked(invoke)
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+const key = (key: string, shiftKey = false) =>
+  fireEvent.keyDown(document, { key, metaKey: true, shiftKey })
+beforeEach(() => {
+  configure({ enforceActions: 'never' })
+  HTMLElement.prototype.scrollIntoView = vi.fn()
+  const command = { ...newCommand(), name: 'Serve', script: 'npm run dev' }
+  let text = '# Read me'
+  ipc.mockImplementation(async (cmd, args) => {
+    switch (cmd) {
+      case 'load':
+        return [{ id: 'app', path: '/tmp/demo', commands: [command] }]
+      case 'status':
+        return ['/tmp/demo', '## main\0']
+      case 'push_target':
+        return { remote: 'origin', publish: true }
+      case 'list_folders':
+        return { '': { Ok: [{ name: 'README.md', folder: false }] } }
+      case 'read_text':
+        return text
+      case 'save_text':
+        text = (args as { text: string }).text
+        return
+      case 'discover':
+        return [
+          { file: 'package.json', runner: 'npm', directory: '', scripts: [['test', 'vitest']] },
+        ]
+      default:
+        return
+    }
+  })
+})
+afterEach(() => {
+  cleanup()
+  ipc.mockReset()
+  sessions.clear()
+  localStorage.clear()
+})
+
+it('loads a project and imports scripts as stopped commands without starting either session', async () => {
+  render(<App />)
+  await screen.findByText('Ready to run')
+  key('i', true)
+  fireEvent.click(await screen.findByRole('checkbox'))
+  click('Import 1')
+  await screen.findByTitle('npm run test')
+  expect(ipc).toHaveBeenCalledWith('save', {
+    projects: [
+      expect.objectContaining({
+        commands: [
+          expect.objectContaining({ name: 'Serve' }),
+          expect.objectContaining({ name: 'npm run test', autoStart: false, autoRestart: false }),
+        ],
+      }),
+    ],
+  })
+  expect(ipc.mock.calls.some(([cmd]) => cmd === 'start')).toBe(false)
+  expect(sessions.size).toBe(2)
+  fireEvent.click(screen.getByTitle('Project options'))
+  click('Rename Project…')
+  fireEvent.change(screen.getByPlaceholderText('demo'), { target: { value: 'Renamed' } })
+  click('Save')
+  await screen.findByText('Renamed')
+  expect(ipc.mock.calls.filter(([cmd]) => cmd === 'save')).toHaveLength(2)
+})
+
+it('switches between the terminal, Explorer, Markdown, editing and Changes', async () => {
+  render(<App />)
+  await screen.findByText('Ready to run')
+  key('e', true)
+  fireEvent.click(await screen.findByText('README.md'))
+  await screen.findByRole('heading', { name: 'Read me' })
+  click('Edit')
+  fireEvent.input(await screen.findByLabelText('Mock editor'), { target: { value: '# Updated' } })
+  key('s')
+  await waitFor(() =>
+    expect(ipc).toHaveBeenCalledWith('save_text', {
+      id: 'app',
+      path: 'README.md',
+      original: '# Read me',
+      text: '# Updated',
+    }),
+  )
+  click('Done')
+  await screen.findByRole('heading', { name: 'Updated' })
+  key('g', true)
+  await screen.findByText('Working tree clean')
+  click('Serve')
+  await screen.findByText('Ready to run')
+})
+
+it('shows live project size even when the project has no Rust builds', async () => {
+  render(<App />)
+  await screen.findByText('Ready to run')
+  const watch = ipc.mock.calls.filter(([cmd]) => cmd === 'watch_builds').at(-1)
+  const { channel } = watch![1] as { channel: Channel<Usage> }
+  const report = (projectBytes: number) =>
+    act(() =>
+      channel.onmessage({
+        project: 'app',
+        includedInTotal: true,
+        folders: [],
+        projectBytes,
+        partial: false,
+        live: true,
+        outputs: [],
+      }),
+    )
+  report(2_000_000)
+  await screen.findByRole('button', { name: 'Project Size for demo · 2 MB' })
+  report(3_000_000)
+  await screen.findByRole('button', { name: 'Project Size for demo · 3 MB' })
+  fireEvent.change(screen.getByLabelText('Filter projects and commands'), {
+    target: { value: 'no-match' },
+  })
+  expect(screen.getByText('No matches')).toBeTruthy()
+  expect(screen.getByText('All Projects').parentElement?.textContent).toContain('3 MB')
+})

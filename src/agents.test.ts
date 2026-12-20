@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { reactive, markRaw } from 'vue'
 import { Terminal } from '@xterm/xterm'
 import { accessKey, connectionPrompt, dispatch } from './agents'
 import { Session, sessions } from './sessions'
@@ -8,11 +7,11 @@ import { dependencyError, serviceError } from './services'
 
 const grants = new Map<string, string>()
 function project(id: string) {
-  const p = reactive<Project>({
+  const p: Project = {
     id,
     path: '/tmp/' + id,
     commands: [{ ...newCommand(), name: 'Serve', notifications: 'None', script: 'echo ready' }],
-  })
+  }
   for (const c of p.commands) sessions.set(c.id, new Session(p, c, vi.fn()))
   return p
 }
@@ -88,6 +87,17 @@ it('does not start a waiting command after it has been stopped', async () => {
   expect(worker.term).toBeUndefined()
 })
 
+it('cancels a command stopped while the terminal is loading', async () => {
+  const p = project('app')
+  const session = sessions.get(p.commands[0].id)!
+  const start = session.start()
+  expect(session.phase).toBe('Starting')
+  session.stop()
+  await start
+  expect(session.phase).toBe('Stopped')
+  expect(session.term).toBeUndefined()
+})
+
 it('waits on readiness and respects deadlines and stopped sessions', async () => {
   vi.useFakeTimers()
   const p = project('app')
@@ -121,7 +131,7 @@ it('reads bounded plain text from real xterm scrollback including soft wraps', a
   const term = new Terminal({ cols: 6, rows: 4 })
   const p = project('app')
   const s = sessions.get(p.commands[0].id)!
-  s.term = markRaw(term)
+  s.term = term
   await new Promise<void>((resolve) =>
     term.write('old\r\n\x1b[32mServer ready\x1b[0m\r\nnext\r\n', resolve),
   )

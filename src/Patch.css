@@ -1,0 +1,112 @@
+.patch,
+.plain,
+.full-scroll {
+  overflow: auto;
+  flex: 1;
+  user-select: text;
+  min-width: 0;
+}
+.plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  line-height: 1.6;
+  margin: 0;
+}
+.notice {
+  padding: 8px 12px;
+  background: #302a20;
+  color: #ffd48d;
+  font-size: 12px;
+}
+.patch .d2h-file-header {
+  display: none;
+}
+.patch .d2h-file-wrapper {
+  border: 0;
+  margin: 0;
+}
+.patch .d2h-wrapper {
+  --d2h-bg-color: #121417;
+  --d2h-info-bg-color: #192937;
+  --d2h-info-border-color: #273a49;
+  --d2h-dim-color: #939ba8;
+  --d2h-change-del-color: #48232b;
+  --d2h-change-ins-color: #193629;
+}
+.patch .d2h-diff-table {
+  font: 12px/21px var(--mono);
+  tab-size: 4;
+}
+.patch .d2h-info {
+  color: #9bbde3;
+  padding-block: 4px;
+}
+.patch .d2h-code-linenumber,
+.patch .d2h-code-side-linenumber {
+  font-size: 11px;
+  color: #919aaa;
+  user-select: none;
+}
+.patch .d2h-ins,
+.line.insert {
+  background-color: #143427;
+}
+.patch .d2h-del,
+.line.delete {
+  background-color: #412229;
+}
+.patch .d2h-ins ins {
+  background: #225e3d;
+}
+.patch .d2h-del del {
+  background: #7a303c;
+}
+.whole {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+.full-scroll {
+  font: 12px/21px var(--mono);
+  tab-size: 4;
+}
+.line {
+  display: flex;
+  height: 21px;
+  white-space: pre;
+}
+.line span {
+  width: 50px;
+  text-align: right;
+  padding-right: 10px;
+  color: #929ca9;
+  background: #ffffff06;
+  user-select: none;
+}
+.line code {
+  padding-left: 10px;
+}
+.map {
+  position: relative;
+  width: 66px;
+  flex: none;
+  border-left: 1px solid var(--edge);
+  background: #181b20;
+  overflow: hidden;
+}
+.map canvas {
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+.map div {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: #afbfda1f;
+  border: 1px solid #c6def333;
+  pointer-events: none;
+  min-height: 4px;
+}

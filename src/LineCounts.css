@@ -1,0 +1,17 @@
+.counts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--muted);
+}
+.counts .added {
+  color: #62d69e;
+}
+.counts .removed {
+  color: #ff8795;
+}

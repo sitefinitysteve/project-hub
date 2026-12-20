@@ -1,4 +1,4 @@
-import { onBeforeUnmount, shallowRef, useTemplateRef, watch, type Ref } from 'vue'
+import { useRef, useEffect, useState } from 'react'
 import type { Project } from './model'
 
 // The two gaps touching the source both leave it in its original position.
@@ -37,35 +37,41 @@ export function reordered(projects: Project[], from: number, to: number) {
   return next
 }
 
-export function useProjectOrder(enabled: Ref<boolean>, move: (from: number, to: number) => void) {
-  const list = useTemplateRef<HTMLElement>('projectList')
-  const preview = useTemplateRef<HTMLElement>('projectPreview')
-  const source = shallowRef(-1)
-  const gap = shallowRef(-1)
-  let cancel: (() => void) | undefined
+export function useProjectOrder(enabled: boolean, move: (from: number, to: number) => void) {
+  const projectList = useRef<HTMLDivElement>(null)
+  const projectPreview = useRef<HTMLDivElement>(null)
+  const [source, setSource] = useState(-1)
+  const [gap, setGap] = useState(-1)
+  const cancel = useRef<(() => void) | undefined>(undefined)
+  useEffect(() => () => cancel.current?.(), [enabled])
 
-  watch(enabled, () => cancel?.())
-  onBeforeUnmount(() => cancel?.())
-
-  function begin(e: PointerEvent, from: number) {
-    if (!enabled.value || cancel || !e.isPrimary || e.button !== 0 || e.ctrlKey) return
+  function begin(e: React.PointerEvent, from: number) {
+    if (!enabled || cancel.current || !e.isPrimary || e.button !== 0 || e.ctrlKey) return
     const handle = e.currentTarget as HTMLElement
-    const container = list.value!
-    const badge = preview.value!
+    const container = projectList.current!
+    const badge = projectPreview.current!
+    let moving = false
+    let currentGap = -1
+    function showGap(gap: number) {
+      currentGap = gap
+      setGap(gap)
+    }
     const events = new AbortController()
     const options = { signal: events.signal }
     let frame = 0
-    let pointer = e
+    let pointer = e.nativeEvent
     handle.setPointerCapture(e.pointerId)
 
     function stop() {
       events.abort()
       cancelAnimationFrame(frame)
       if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId)
-      source.value = gap.value = -1
-      cancel = undefined
+      moving = false
+      setSource(-1)
+      showGap(-1)
+      cancel.current = undefined
     }
-    cancel = stop
+    cancel.current = stop
 
     function locate() {
       const { clientX: x, clientY: y } = pointer
@@ -77,7 +83,7 @@ export function useProjectOrder(enabled: Ref<boolean>, move: (from: number, to: 
 
     function track() {
       const target = locate()
-      gap.value = target.gap
+      showGap(target.gap)
       if (!target.speed) return
       frame = requestAnimationFrame(() => {
         const before = container.scrollTop
@@ -89,7 +95,7 @@ export function useProjectOrder(enabled: Ref<boolean>, move: (from: number, to: 
     container.addEventListener(
       'scroll',
       () => {
-        if (source.value >= 0) gap.value = locate().gap
+        if (moving) showGap(locate().gap)
       },
       options,
     )
@@ -97,8 +103,9 @@ export function useProjectOrder(enabled: Ref<boolean>, move: (from: number, to: 
       'pointermove',
       (event) => {
         if (event.pointerId !== e.pointerId) return
-        if (source.value < 0 && Math.abs(event.clientY - e.clientY) < 8) return
-        source.value = from
+        if (!moving && Math.abs(event.clientY - e.clientY) < 8) return
+        moving = true
+        setSource(from)
         pointer = event
         badge.style.transform = `translate(${event.clientX + 14}px, ${event.clientY - 14}px)`
         cancelAnimationFrame(frame)
@@ -111,7 +118,7 @@ export function useProjectOrder(enabled: Ref<boolean>, move: (from: number, to: 
       (event) => {
         if (event.pointerId !== e.pointerId) return
         pointer = event
-        const target = gap.value
+        const target = currentGap
         const commit = target >= 0 && event.button === 0 && locate().gap === target
         stop()
         if (commit) move(from, destination(from, target))
@@ -134,5 +141,5 @@ export function useProjectOrder(enabled: Ref<boolean>, move: (from: number, to: 
     )
   }
 
-  return { source, gap, begin }
+  return { source, gap, begin, projectList, projectPreview }
 }

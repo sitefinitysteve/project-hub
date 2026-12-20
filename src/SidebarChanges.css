@@ -1,0 +1,35 @@
+.git-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  margin-right: auto;
+}
+.git-file-count {
+  flex: none;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #25566c;
+  color: #e0f5ff;
+  font-size: 11px;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: center;
+}
+.git.chosen .git-file-count {
+  background: #287898;
+  color: white;
+}
+.git .counts {
+  font-size: 12px;
+}
+.sub.git.narrow,
+.git.narrow .git-label {
+  gap: 5px;
+}
+.git.narrow .counts {
+  font-size: 11px;
+  gap: 4px;
+}

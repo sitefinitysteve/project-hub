@@ -19,14 +19,13 @@
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build",
-    "ui:build": "vue-tsc --noEmit && vite build",
-    "test": "vue-tsc --noEmit && vitest run src && cargo test --locked --manifest-path src-tauri/Cargo.toml",
+    "ui:build": "tsc --noEmit && vite build",
+    "test": "tsc --noEmit && vitest run --dir src && cargo test --locked --manifest-path src-tauri/Cargo.toml",
     "tauri": "tauri",
     "check": "node Scripts/version.mjs && prettier --check src Scripts/version.mjs vite.config.ts && cargo fmt --manifest-path src-tauri/Cargo.toml --check && cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings",
     "version": "node Scripts/version.mjs --sync"
   },
   "dependencies": {
-    "@lucide/vue": "^1.94.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
@@ -35,24 +34,33 @@
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-webgl": "^0.19.0",
     "@xterm/xterm": "^6.0.0",
+    "clsx": "^2.1.1",
     "diff2html": "^3.8.17",
     "dompurify": "^3.5.1",
     "github-slugger": "^2.0.0",
+    "lucide-react": "^1.94.0",
     "marked": "^18.4.2",
+    "mobx": "^6.16.1",
+    "mobx-react-lite": "^4.1.1",
     "monaco-editor": "^0.58.0",
-    "shiki": "^4.6.1",
-    "vue": "^3.5.48"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "shiki": "^4.6.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",
+    "@testing-library/dom": "^10.4.1",
+    "@testing-library/react": "^16.3.0",
     "@types/node": "^26.6.12",
-    "@vitejs/plugin-vue": "^6.1.2",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^29",
     "material-icon-theme": "^5.41.0",
     "prettier": "^3.10.3",
-    "typescript": "^6.0.3",
+    "typescript": "^7.1.2",
     "vite": "^8.4.4",
-    "vitest": "^5.1.2",
-    "vue-tsc": "^3.4.3"
+    "vitest": "^5.1.2"
   },
   "license": "MIT",
   "overrides": {

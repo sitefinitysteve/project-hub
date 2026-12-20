@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{ipc::Channel, State};
 
@@ -48,6 +48,7 @@ fn watch(
     }
     let matcher = builder.build().map_err(|e| e.to_string())?;
     let base = root.clone();
+    let last_sent = Mutex::new(None::<Instant>);
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
         if let Ok(event) = event {
             if !event.kind.is_access()
@@ -57,7 +58,12 @@ fn watch(
                     .filter_map(|p| p.strip_prefix(&base).ok())
                     .any(|p| !p.starts_with(".git") && matcher.is_match(p))
             {
-                let _ = channel.send(Event::Changed);
+                let mut guard = last_sent.lock().unwrap();
+                let now = Instant::now();
+                if guard.is_none_or(|prev| now.duration_since(prev) >= Duration::from_millis(100)) {
+                    *guard = Some(now);
+                    let _ = channel.send(Event::Changed);
+                }
             }
         }
     })
@@ -141,21 +147,27 @@ fn spawn(
             .map_err(|e| channel.send(Event::Warning(format!("Could not watch files: {e}"))))
             .ok()
     };
+    if sessions.0.lock().unwrap().contains_key(&id) {
+        return Err("Command is already running".into());
+    }
     let pair = native_pty_system()
         .openpty(size(cols, rows))
         .map_err(|e| e.to_string())?;
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let input = pair.master.take_writer().map_err(|e| e.to_string())?;
-    let mut map = sessions.0.lock().unwrap();
-    if map.contains_key(&id) {
-        return Err("Command is already running".into());
-    }
     let mut child = pair
         .slave
         .spawn_command(shell(&dir, &command.script))
         .map_err(|e| e.to_string())?;
     drop(pair.slave);
     let pid = child.process_id().ok_or("No process ID")?;
+    let mut map = sessions.0.lock().unwrap();
+    if map.contains_key(&id) {
+        drop(map);
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("Command is already running".into());
+    }
     // Keep large pastes and a blocked PTY off the UI and session registry locks.
     let (send, receive) = std::sync::mpsc::sync_channel::<String>(512);
     thread::spawn(move || {
@@ -178,14 +190,35 @@ fn spawn(
     drop(map);
     let output = channel.clone();
     let (done, drained) = std::sync::mpsc::channel();
+    // Coalesce bursty PTY reads into bounded frames to cut IPC and base64 overhead.
+    let (chunk_tx, chunk_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(64);
     thread::spawn(move || {
-        let mut buf = [0; 16384];
+        let mut buf = [0u8; 32768];
         while let Ok(n) = reader.read(&mut buf) {
-            if n == 0
-                || output
-                    .send(Event::Output(STANDARD.encode(&buf[..n])))
-                    .is_err()
-            {
+            if n == 0 || chunk_tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    thread::spawn(move || {
+        const MAX_BATCH: usize = 65536;
+        const COALESCE_WINDOW: Duration = Duration::from_millis(8);
+        let mut batch = Vec::with_capacity(MAX_BATCH);
+        while let Ok(first) = chunk_rx.recv() {
+            batch.clear();
+            batch.extend_from_slice(&first);
+            let deadline = Instant::now() + COALESCE_WINDOW;
+            while batch.len() < MAX_BATCH {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                match chunk_rx.recv_timeout(remaining) {
+                    Ok(more) => batch.extend_from_slice(&more),
+                    Err(_) => break,
+                }
+            }
+            if output.send(Event::Output(STANDARD.encode(&batch))).is_err() {
                 break;
             }
         }

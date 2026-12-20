@@ -1,8 +1,9 @@
+pub mod publish;
 pub mod stats;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use std::{
-    io::{BufReader, Read},
+    io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -38,32 +39,38 @@ fn run_bytes(dir: &Path, args: &[&str], diff: bool) -> Result<(Vec<u8>, bool), S
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Could not start Git in {}. {e}", dir.display()))?;
-    // Drain both pipes even when a preview exceeds its display budget.
-    fn collect(reader: impl Read, limit: u64) -> Vec<u8> {
+    fn collect(mut reader: impl Read, limit: u64, drain: bool) -> Vec<u8> {
         let mut bytes = vec![];
-        let mut input = BufReader::new(reader);
-        let _ = input.by_ref().take(limit + 1).read_to_end(&mut bytes);
-        let _ = std::io::copy(&mut input, &mut std::io::sink());
+        let _ = reader.by_ref().take(limit + 1).read_to_end(&mut bytes);
+        if drain {
+            let _ = std::io::copy(&mut reader, &mut std::io::sink());
+        }
         bytes
     }
     let stderr = child.stderr.take().unwrap();
-    let errors = std::thread::spawn(move || collect(stderr, 8192));
+    let errors = std::thread::spawn(move || collect(stderr, 8192, true));
     let limit = if diff {
         PREVIEW_LIMIT
     } else {
         16 * 1024 * 1024
     };
-    let mut bytes = collect(child.stdout.take().unwrap(), limit);
+    let mut bytes = collect(child.stdout.take().unwrap(), limit, !diff);
+    let truncated = bytes.len() > limit as usize;
+    if diff && truncated {
+        let _ = child.kill();
+    }
     let status = child.wait().map_err(|e| e.to_string())?;
     let err = errors.join().unwrap_or_default();
-    if !(status.success() || (diff && status.code() == Some(1) && args.contains(&"--no-index"))) {
+    if !(status.success()
+        || (diff && truncated)
+        || (diff && status.code() == Some(1) && args.contains(&"--no-index")))
+    {
         return Err(if err.is_empty() {
             status.to_string()
         } else {
             String::from_utf8_lossy(&err).trim().to_owned()
         });
     }
-    let truncated = bytes.len() > limit as usize;
     if !diff && truncated {
         return Err("Too many changed paths to display".into());
     }
@@ -79,6 +86,30 @@ fn run(dir: &Path, args: &[&str], diff: bool) -> Result<(String, bool), String> 
         String::from_utf8(bytes).map_err(|_| "Git returned a non-UTF-8 path")?
     };
     Ok((text, truncated))
+}
+
+pub(crate) fn tracks_folder(dir: &Path, name: &str) -> Result<bool, String> {
+    run_bytes(dir, &["ls-files", "-z", "--", name], false).map(|(files, _)| !files.is_empty())
+}
+
+// A saved project may be a subfolder, or a linked worktree whose index and
+// branch refs live outside the working directory.
+pub(crate) fn watch_roots(path: &Path) -> Vec<PathBuf> {
+    let mut roots = vec![path.to_owned()];
+    if let Ok((data, _)) = run(
+        path,
+        &["rev-parse", "--show-toplevel", "--git-common-dir"],
+        false,
+    ) {
+        for line in data.lines() {
+            if let Ok(dir) = dunce::canonicalize(path.join(line)) {
+                if dir.parent().is_some() && !roots.iter().any(|p| dir.starts_with(p)) {
+                    roots.push(dir);
+                }
+            }
+        }
+    }
+    roots
 }
 
 fn porcelain(path: &Path) -> Result<String, String> {
@@ -100,19 +131,64 @@ fn porcelain(path: &Path) -> Result<String, String> {
 
 // Porcelain paths are repository-relative even when the project is a subfolder.
 fn scoped_status(path: &Path) -> Result<Option<(String, String)>, String> {
-    let prefix = match run(path, &["rev-parse", "--show-prefix"], false) {
-        Ok((prefix, _)) => prefix.strip_suffix('\n').unwrap_or(&prefix).to_owned(),
-        Err(e) if e.starts_with("fatal: not a git repository") => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    Ok(Some((prefix, porcelain(path)?)))
+    std::thread::scope(|s| {
+        let prefix_handle = s.spawn(|| match run(path, &["rev-parse", "--show-prefix"], false) {
+            Ok((prefix, _)) => Ok(Some(
+                prefix.strip_suffix('\n').unwrap_or(&prefix).to_owned(),
+            )),
+            Err(e) if e.starts_with("fatal: not a git repository") => Ok(None),
+            Err(e) => Err(e),
+        });
+        let data_handle = s.spawn(|| porcelain(path));
+        let Some(prefix) = prefix_handle
+            .join()
+            .map_err(|_| "Git prefix thread panicked")??
+        else {
+            return Ok(None);
+        };
+        let data = data_handle
+            .join()
+            .map_err(|_| "Git status thread panicked")??;
+        Ok(Some((prefix, data)))
+    })
 }
 
 #[tauri::command]
-pub async fn explorer_status(path: PathBuf) -> Result<Option<(String, String)>, String> {
-    tauri::async_runtime::spawn_blocking(move || scoped_status(&path))
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn explorer_status(path: PathBuf) -> Result<Option<(String, String, String)>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        std::thread::scope(|s| {
+            let status_handle = s.spawn(|| scoped_status(&path));
+            // Report ignored directories as a single entry, even for large dependency trees.
+            let ignored_handle = s.spawn(|| {
+                run(
+                    &path,
+                    &[
+                        "ls-files",
+                        "--others",
+                        "--ignored",
+                        "--exclude-standard",
+                        "--directory",
+                        "-z",
+                        "--",
+                        ".",
+                    ],
+                    false,
+                )
+                .map(|(paths, _)| paths)
+                .unwrap_or_default()
+            });
+            let Some((prefix, data)) = status_handle
+                .join()
+                .map_err(|_| "Git status thread panicked")??
+            else {
+                return Ok(None);
+            };
+            let ignored = ignored_handle.join().unwrap_or_default();
+            Ok(Some((prefix, data, ignored)))
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

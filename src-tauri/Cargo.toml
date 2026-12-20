@@ -43,7 +43,7 @@ libc = "0.2"
 codegen-units = 1
 lto = "thin"
 strip = true
-opt-level = "s"
+opt-level = 3
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

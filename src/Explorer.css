@@ -1,0 +1,69 @@
+.tree {
+  width: min(27vw, 340px);
+  padding-block: 6px 16px;
+}
+.entry {
+  display: flex;
+  width: 100%;
+  height: 25px;
+  gap: 6px;
+  padding-right: 10px;
+  font-weight: 400;
+  color: #d0d5dc;
+  border-radius: 4px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 25px;
+}
+.entry.root {
+  font-weight: 600;
+  height: 31px;
+}
+.entry:not([data-status]):hover:enabled {
+  color: #eef1f5;
+}
+.entry[aria-selected='true'] {
+  background: #ffffff13;
+}
+.entry:focus-visible {
+  outline-offset: -1px;
+}
+.tree .folder svg {
+  color: var(--muted);
+}
+.tree .entry[data-status] {
+  color: #74d69d;
+}
+.tree .entry:is([data-status='M'], [data-status='T']) {
+  color: #edb75c;
+}
+.tree .entry[data-status='R'] {
+  color: #69cdf3;
+}
+.tree .entry:is([data-status='D'], [data-status='!']) {
+  color: #f87588;
+}
+.badge {
+  flex: none;
+  font: 600 11px var(--mono);
+}
+.tree .folder .badge {
+  background: currentColor;
+  opacity: 0.52;
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+}
+.message {
+  overflow-wrap: anywhere;
+  padding-block: 5px;
+}
+.tree.project-tree {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 7px 12px;
+}
+.tree .entry.ignored {
+  color: #85898f;
+}

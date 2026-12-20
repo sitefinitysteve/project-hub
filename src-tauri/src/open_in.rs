@@ -1,4 +1,4 @@
-use crate::workspace::{load, Project};
+use crate::workspace::{read_projects, Project};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
@@ -70,23 +70,27 @@ fn default_application(target: Target) -> Result<PathBuf, String> {
 
 #[tauri::command]
 pub async fn open_project(app: tauri::AppHandle, id: String, target: Target) -> Result<(), String> {
-    let project = load(app)?
-        .into_iter()
-        .find(|p| p.id == id)
-        .ok_or("Project unavailable")?;
-    let path = Path::new(&project.path);
-    if !path.is_absolute() || !path.is_dir() {
-        return Err("Folder unavailable".into());
-    }
-    let program = application(&project, target)?;
-    #[cfg(windows)]
-    let result = std::process::Command::new(&program)
-        .arg(path)
-        .spawn()
-        .map(|_| ());
-    #[cfg(not(windows))]
-    let result = tauri_plugin_opener::open_path(path, Some(program.to_string_lossy()));
-    result.map_err(|e| format!("Could not open in {}. {e}", program.display()))
+    tauri::async_runtime::spawn_blocking(move || {
+        let project = read_projects(&app)?
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or("Project unavailable")?;
+        let path = Path::new(&project.path);
+        if !path.is_absolute() || !path.is_dir() {
+            return Err("Folder unavailable".into());
+        }
+        let program = application(&project, target)?;
+        #[cfg(windows)]
+        let result = std::process::Command::new(&program)
+            .arg(path)
+            .spawn()
+            .map(|_| ());
+        #[cfg(not(windows))]
+        let result = tauri_plugin_opener::open_path(path, Some(program.to_string_lossy()));
+        result.map_err(|e| format!("Could not open in {}. {e}", program.display()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

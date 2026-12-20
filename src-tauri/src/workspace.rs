@@ -4,9 +4,13 @@ use serde_json::Value;
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::RwLock,
 };
 use tauri::Manager;
 mod t3;
+
+#[derive(Default)]
+pub struct ProjectCache(RwLock<Option<Vec<Project>>>);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,37 +74,69 @@ fn read_config(path: &Path) -> Result<Vec<Project>, String> {
     serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?)
         .map_err(|e| format!("Could not read {}: {e}", path.display()))
 }
-#[tauri::command]
-pub fn load(app: tauri::AppHandle) -> Result<Vec<Project>, String> {
-    let path = config(&app)?;
-    if path.try_exists().map_err(|e| e.to_string())? {
-        return read_config(&path);
-    }
-    #[cfg(target_os = "macos")]
-    if !(cfg!(debug_assertions) && std::env::var_os("PROJECT_HUB_TEST_CONFIG").is_some()) {
-        let legacy = app
-            .path()
-            .data_dir()
-            .map_err(|e| e.to_string())?
-            .join("Project Hub/projects.json");
-        if legacy.try_exists().map_err(|e| e.to_string())? {
-            let projects = read_config(&legacy)?;
-            write_config(&path, &projects)?;
-            return Ok(projects);
+pub fn read_projects(app: &tauri::AppHandle) -> Result<Vec<Project>, String> {
+    if let Some(cache) = app.try_state::<ProjectCache>() {
+        if let Some(projects) = cache.0.read().unwrap().as_ref() {
+            return Ok(projects.clone());
         }
     }
-    Ok(vec![])
+    let path = config(app)?;
+    let projects = if path.try_exists().map_err(|e| e.to_string())? {
+        read_config(&path)?
+    } else {
+        #[cfg(target_os = "macos")]
+        {
+            if !(cfg!(debug_assertions) && std::env::var_os("PROJECT_HUB_TEST_CONFIG").is_some()) {
+                let legacy = app
+                    .path()
+                    .data_dir()
+                    .map_err(|e| e.to_string())?
+                    .join("Project Hub/projects.json");
+                if legacy.try_exists().map_err(|e| e.to_string())? {
+                    let projects = read_config(&legacy)?;
+                    write_config(&path, &projects)?;
+                    if let Some(cache) = app.try_state::<ProjectCache>() {
+                        *cache.0.write().unwrap() = Some(projects.clone());
+                    }
+                    return Ok(projects);
+                }
+            }
+        }
+        vec![]
+    };
+    if let Some(cache) = app.try_state::<ProjectCache>() {
+        *cache.0.write().unwrap() = Some(projects.clone());
+    }
+    Ok(projects)
 }
 #[tauri::command]
-pub fn save(app: tauri::AppHandle, projects: Vec<Project>) -> Result<(), String> {
-    write_config(&config(&app)?, &projects)
+pub async fn load(app: tauri::AppHandle) -> Result<Vec<Project>, String> {
+    tauri::async_runtime::spawn_blocking(move || read_projects(&app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-pub fn folders(paths: Vec<String>) -> Vec<String> {
-    paths
-        .into_iter()
-        .filter(|p| Path::new(p).is_dir())
-        .collect()
+pub async fn save(app: tauri::AppHandle, projects: Vec<Project>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        write_config(&config(&app)?, &projects)?;
+        if let Some(cache) = app.try_state::<ProjectCache>() {
+            *cache.0.write().unwrap() = Some(projects);
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn folders(paths: Vec<String>) -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        paths
+            .into_iter()
+            .filter(|p| Path::new(p).is_dir())
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
 }
 fn children(dir: &Path) -> Vec<PathBuf> {
     let mut items: Vec<_> = fs::read_dir(dir)
@@ -276,11 +312,27 @@ fn image(path: &Path) -> Option<String> {
 }
 #[tauri::command]
 pub async fn icon(path: PathBuf, custom: Option<PathBuf>) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || find_icon(path, custom))
+        .await
+        .ok()
+        .flatten()
+}
+
+fn find_icon(path: PathBuf, custom: Option<PathBuf>) -> Option<String> {
     if let Some(img) = custom.and_then(|p| image(&p)) {
         return Some(img);
     }
     for dir in std::iter::once(path.clone()).chain(children(&path).into_iter().take(20)) {
         for sub in ["public", "", "static", "app", "src/app", "web"] {
+            let parent = if sub.is_empty() {
+                dir.clone()
+            } else {
+                let candidate = dir.join(sub);
+                if !candidate.is_dir() {
+                    continue;
+                }
+                candidate
+            };
             for file in [
                 "favicon.svg",
                 "favicon-32.png",
@@ -290,7 +342,7 @@ pub async fn icon(path: PathBuf, custom: Option<PathBuf>) -> Option<String> {
                 "icon.png",
                 "icon.svg",
             ] {
-                if let Some(img) = image(&dir.join(sub).join(file)) {
+                if let Some(img) = image(&parent.join(file)) {
                     return Some(img);
                 }
             }

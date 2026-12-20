@@ -1,0 +1,69 @@
+.changes-heading {
+  container-type: inline-size;
+}
+.changes-heading .branch {
+  max-width: 220px;
+  flex-shrink: 1;
+}
+.summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  white-space: nowrap;
+  padding: 0 4px 0 12px;
+  border-left: 1px solid var(--edge);
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width: 765px) {
+  .project-name,
+  .trail {
+    display: none;
+  }
+}
+.files.change-column {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  width: min(27vw, 340px);
+  min-width: 210px;
+}
+.git-feedback {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 5px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  background: #66deb90d;
+  color: var(--mint);
+  border-bottom: 1px solid var(--edge);
+}
+.git-feedback.failure {
+  color: #ffae9c;
+  background: #ff8e810d;
+}
+.git-feedback span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  max-height: 20vh;
+  overflow: auto;
+}
+.changes-heading .push {
+  padding-inline: 8px;
+  gap: 5px;
+}
+@container (max-width:760px) {
+  .changes-heading .mode-name {
+    display: none;
+  }
+}
+@container (max-width:610px) {
+  .changes-heading .summary {
+    display: none;
+  }
+}

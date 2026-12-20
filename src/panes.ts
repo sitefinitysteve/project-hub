@@ -1,4 +1,9 @@
+import { makeAutoObservable } from 'mobx'
 export class PaneLayout {
+  constructor() {
+    makeAutoObservable(this)
+  }
+
   panes: { id: string; weight: number }[] = []
   active = ''
 

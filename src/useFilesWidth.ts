@@ -1,9 +1,11 @@
-import { shallowRef } from 'vue'
+import { useState } from 'react'
 
 export function useFilesWidth(key: string) {
-  const filesWidth = shallowRef(Number(localStorage.getItem(key)) || undefined)
+  const [filesWidth, setFilesWidth] = useState<number | undefined>(
+    () => Number(localStorage.getItem(key)) || undefined,
+  )
 
-  function resizeFiles(e: PointerEvent) {
+  function resizeFiles(e: React.PointerEvent) {
     if (e.button !== 0 || !e.isPrimary) return
     const divider = e.currentTarget as HTMLElement
     const files = divider.previousElementSibling as HTMLElement
@@ -11,17 +13,22 @@ export function useFilesWidth(key: string) {
     const bounds = getComputedStyle(files)
     const minimum = parseFloat(bounds.minWidth)
     const maximum = divider.parentElement!.clientWidth - 320
+    let width = filesWidth
     divider.setPointerCapture(e.pointerId)
     divider.onpointermove = (event) => {
-      filesWidth.value = Math.max(minimum, Math.min(maximum, start + event.clientX - e.clientX))
+      width = Math.max(minimum, Math.min(maximum, start + event.clientX - e.clientX))
+      files.style.width = width + 'px'
     }
     divider.onlostpointercapture = () => {
       divider.onpointermove = null
-      if (filesWidth.value) localStorage.setItem(key, String(filesWidth.value))
+      if (width) {
+        setFilesWidth(width)
+        localStorage.setItem(key, String(width))
+      }
     }
   }
   function resetFilesWidth() {
-    filesWidth.value = undefined
+    setFilesWidth(undefined)
     localStorage.removeItem(key)
   }
 

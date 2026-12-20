@@ -1,38 +1,44 @@
-import { shallowRef } from 'vue'
+import { observable } from 'mobx'
 import { check, type Update } from '@tauri-apps/plugin-updater'
 import { relaunch } from '@tauri-apps/plugin-process'
 
-export function useUpdates() {
-  const available = shallowRef<Update | null>(null)
-  const checking = shallowRef(false)
-  const installing = shallowRef(false)
-  const status = shallowRef('')
-  const installed = shallowRef(false)
+export function createUpdates() {
+  const state = observable(
+    {
+      available: null as Update | null,
+      checking: false,
+      installing: false,
+      status: '',
+      installed: false,
+    },
+    {},
+    { deep: false },
+  )
 
   async function checkForUpdates() {
-    if (checking.value || installing.value || installed.value) return
-    checking.value = true
-    status.value = 'Checking GitHub for updates…'
+    if (state.checking || state.installing || state.installed) return
+    state.checking = true
+    state.status = 'Checking GitHub for updates…'
     try {
       const next = await check({ timeout: 15_000 })
-      const previous = available.value
-      available.value = next
-      status.value = next ? `Version ${next.version} is available.` : 'Project Hub is up to date.'
+      const previous = state.available
+      state.available = next
+      state.status = next ? `Version ${next.version} is available.` : 'Project Hub is up to date.'
       await previous?.close()
     } catch {
-      status.value = 'Couldn’t check GitHub for updates. Try again later.'
+      state.status = 'Couldn’t check GitHub for updates. Try again later.'
     } finally {
-      checking.value = false
+      state.checking = false
     }
   }
 
   async function installUpdate(approve: () => Promise<boolean>, stopCommands: () => Promise<void>) {
-    const update = available.value
-    if (!update || checking.value || installing.value) return
-    installing.value = true
+    const update = state.available
+    if (!update || state.checking || state.installing) return
+    state.installing = true
     try {
       if (!(await approve())) return
-      status.value = 'Downloading update…'
+      state.status = 'Downloading update…'
       let total = 0
       let received = 0
       await update.download(
@@ -40,29 +46,29 @@ export function useUpdates() {
           if (event.event === 'Started') total = event.data.contentLength ?? 0
           if (event.event === 'Progress' && total) {
             received += event.data.chunkLength
-            status.value = `Downloading update… ${Math.floor((100 * received) / total)}%`
+            state.status = `Downloading update… ${Math.floor((100 * received) / total)}%`
           }
         },
         { timeout: 300_000 },
       )
       // Tauri has verified the download. Windows exits directly from install().
-      status.value = 'Installing update…'
+      state.status = 'Installing update…'
       await stopCommands()
       await update.install()
-      installed.value = true
-      available.value = null
-      status.value = 'Restarting Project Hub…'
+      state.installed = true
+      state.available = null
+      state.status = 'Restarting Project Hub…'
       await relaunch()
     } catch {
-      status.value = installed.value
+      state.status = state.installed
         ? 'Update installed. Quit and reopen Project Hub to finish.'
         : 'Couldn’t install the update. Try again or download the installer from GitHub.'
-      if (!installed.value) available.value = null
+      if (!state.installed) state.available = null
     } finally {
-      installing.value = false
-      if (!available.value) await update.close()
+      state.installing = false
+      if (!state.available) await update.close()
     }
   }
 
-  return { available, checking, installing, installed, status, checkForUpdates, installUpdate }
+  return { state, checkForUpdates, installUpdate }
 }

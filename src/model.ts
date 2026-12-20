@@ -118,5 +118,7 @@ export function parseStatus(data: string) {
     .slice(3)
     .split('...')[0]
     .replace(/^No commits yet on /, '')
-  return { branch: branch === 'HEAD (no branch)' ? 'Detached HEAD' : branch, files }
+  const ahead = Number(head.match(/\[ahead (\d+)/)?.[1] ?? 0)
+  const unborn = head.startsWith('## No commits yet on ')
+  return { branch: branch === 'HEAD (no branch)' ? 'Detached HEAD' : branch, files, ahead, unborn }
 }

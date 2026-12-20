@@ -22,8 +22,8 @@ fn main() {
     tauri::Builder::default()
         .manage(agents::Bridge::default())
         .manage(builds::Monitor::default())
-        .manage(explorer::Monitor::default())
         .manage(terminal::Sessions::default())
+        .manage(workspace::ProjectCache::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
@@ -32,6 +32,7 @@ fn main() {
             agents::agent_bridge,
             builds::watch_builds,
             builds::clean_build,
+            builds::clean_dependencies,
             agents::agent_reply,
             agents::agent_path,
             agents::health_check,
@@ -47,14 +48,16 @@ fn main() {
             explorer::list_folders,
             explorer::read_text,
             explorer::save_text,
-            explorer::watch_explorer,
-            explorer::unwatch_explorer,
             git::explorer_status,
             git::status,
             git::stats::line_stats,
             git::diff,
             git::markdown,
             git::toggle,
+            git::publish::stage_all,
+            git::publish::commit,
+            git::publish::push_target,
+            git::publish::push,
             terminal::start,
             terminal::input,
             terminal::resize,

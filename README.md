@@ -1,171 +1,148 @@
 <p align="center">
-  <img src="docs/images/project-hub.png" width="112" height="112" alt="">
+  <img src="docs/images/project-hub.png" width="112" height="112" alt="Project Hub app icon">
 </p>
 
 <h1 align="center">Project Hub</h1>
 
 <p align="center">
-  <strong>Run your dev servers. Watch your tests. Review your Git changes.</strong><br>
-  One desktop window for all your local projects on macOS and Windows.<br>
-  Built with <strong>Tauri &amp; Rust</strong> (not Electron) — ~13 MB app, native system webview, no bundled Chromium.
+  <strong>Manage builds, dev servers, and file watchers across projects on macOS and Windows.</strong><br>
+  Run commands, follow logs, and restart services from one window.
 </p>
 
 <p align="center">
-  <a href="https://github.com/sitefinitysteve/project-hub/releases"><strong>Releases &amp; downloads</strong></a> &nbsp; · &nbsp;
-  <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
-  <a href="#work-with-coding-agents">MCP &amp; CLI</a> &nbsp; · &nbsp;
-  <a href="#review-a-diff">Git views</a> &nbsp; · &nbsp;
+  <a href="https://github.com/sitefinitysteve/project-hub/releases"><strong>Releases and downloads</strong></a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#hot-reload-and-file-watching">Hot reload and watchers</a> ·
+  <a href="#supporting-tools">Supporting tools</a> ·
   <a href="docs/development.md">Build from source</a>
 </p>
 
 <p align="center">
-  Built by <a href="https://www.sitefinitysteve.com/"><strong>SitefinitySteve</strong></a> &nbsp; · &nbsp;
+  Built by <a href="https://www.sitefinitysteve.com/"><strong>SitefinitySteve</strong></a> ·
   <a href="LICENSE">MIT license</a>
 </p>
 
-![Project Hub showing a running dev server and Bun test watcher side by side, with Changes first in each project](docs/images/terminal.png)
+![Project Hub showing a running dev server and Bun test watcher side by side in Storefront, alongside other projects in the sidebar](docs/images/terminal.png)
 
-Keep your API, queue worker, and frontend running while you check a failing test or stage a fix. Each command gets its own interactive terminal. Click back to it and your output is still there.
+Start your API in one repo and your frontend in another. Keep coding in your usual editor while the frontend hot reloads. When a request fails, switch to the API terminal to see what happened.
+
+- **Save commands by project.** Import scripts or add your own. Run a build once or leave a server running while you work on another project.
+- **Inspect logs side by side.** Open commands in split panes, type into interactive prompts, and hide a pane without stopping its process.
+- **Automate startup and restarts.** Wait for the API to pass a health check before starting a worker. Restart the worker when its source files change.
 
 ## Install
 
-Choose the installer for your machine under **Assets** on the [GitHub Releases page](https://github.com/sitefinitysteve/project-hub/releases). If there are no releases yet, [build from source](docs/development.md).
+Download the installer for your machine under **Assets** on the [GitHub Releases page](https://github.com/sitefinitysteve/project-hub/releases). If you want to compile it yourself, see [Build Project Hub](docs/development.md).
 
-| Your machine | Choose the file ending in | Install |
+| Your machine | Asset ending | Install step |
 | --- | --- | --- |
-| Apple Silicon Mac running macOS 14 or later | `macOS-arm64.dmg` | Drag Project Hub into Applications. |
-| Windows 11 on Intel or AMD | `Windows-x64-setup.exe` | Run the installer. |
-| Windows 11 on ARM, including Parallels on Apple Silicon | `Windows-arm64-setup.exe` | Run the installer inside Windows. |
+| Apple Silicon Mac (macOS 14 or later) | `macOS-arm64.dmg` | Drag Project Hub into **Applications**. |
+| Windows 11 on Intel or AMD | `Windows-x64-setup.exe` | Run the setup installer. |
+| Windows 11 on ARM (including Parallels on Apple Silicon) | `Windows-arm64-setup.exe` | Run the setup installer inside Windows. |
 
-Install Git and the tools your commands use on the same operating system as Project Hub. You can run commands in folders outside Git too.
-
-### Update Project Hub
-
-Project Hub checks GitHub at launch and every six hours. When a newer release is available, an up arrow in a circle appears at the bottom right of the sidebar. Click it to download, install and restart. If commands are running, Project Hub asks before stopping them. It verifies the download first.
-
-To check manually, choose **Project Hub → Check for Updates** on macOS or **Settings → Check for Updates** on Windows. The same menu has **About Project Hub**. If your copy predates the updater, install the latest release once using the table above.
-
-## Quick start
-
-1. **Add a folder.** Drop it into the window or click **Add Project**. Project Hub looks for a favicon or app icon in the folder.
-2. **Pick your scripts.** Choose which commands to import from T3 Code, `package.json`, or `composer.json`. Choose **… → Add Command** beside the project to save any other shell command.
-3. **Start a command.** Hover over it in the sidebar and click the play icon, or right-click and choose **Run**. Click inside a terminal to type, paste, or answer a prompt.
-4. **Watch two commands side by side.** Right-click a second command in the same project and choose **Open Beside**. Shift-click works too. Start it with **Run** if it's stopped.
-5. **Open Changes.** Click **Changes** directly under the project name. Select a file to see its diff while your commands keep running.
-
-Choose **File → Reorder Projects** or **… → Reorder Projects** beside any project. Drag a handle to the highlighted line, or focus it and press **Option** (macOS) or **Alt** (Windows) with **↑** or **↓**. Each move saves immediately. Press **Esc** during a drag to cancel that move. Click **Done** to return to your previous sidebar view.
-
-Drag the divider to resize terminals, or double-click it to give them equal space. Click a pane to direct keyboard shortcuts to it. Hover over its title to see the shell command. Right-click the command in the sidebar and choose **Close Pane** to hide its terminal while it keeps running. Use **Stop** to end the process.
-
-Visible terminals use WebGL by default and fall back to standard rendering if WebGL is unavailable. If you see blank panes or distorted text, turn off **Settings → Hardware Acceleration**. The change takes effect on this device without restarting commands or clearing output.
-
-For example, here’s how you might set up a Laravel project with a separate frontend. Leave **Working directory** blank to run a command in the project root.
-
-| Command name | What runs | Working directory |
-| --- | --- | --- |
-| API server | `php artisan serve` | Project root |
-| Queue worker | `php artisan queue:work` | Project root |
-| Frontend | `bun run dev` | `apps/web` |
-| Test watcher | `bun test --watch` | `apps/web` |
-| Cloudflare tunnel | `cloudflared tunnel --url http://localhost:8000` | Project root |
-
-> [!TIP]
-> Have three folders named `frontend`? Choose **… → Rename Project** to give each one a display name. Search works with either name. **Remove from List** leaves your folders, files, and scripts untouched.
-
-Choose **… → Open in VS Code** or **Open in Finder** (**Explorer** on Windows) to open the project folder. Use **… → Configure Open In** to choose a different editor or file manager for just that project. For example, choose Bloom as the file manager and click **Save**. **Reset** restores the default for either app.
+Install Git and the runtimes or CLIs your commands invoke on the same operating system as Project Hub. Folders outside Git work too.
 
 <details>
-<summary><strong>Script discovery and command settings</strong></summary>
+<summary><strong>Automatic and manual updates</strong></summary>
 
-Choose **… → Import Scripts** to rescan. Project Hub checks the project root, direct subfolders, and packages under `apps/*`, `packages/*`, and `services/*`. It detects npm, Bun, pnpm, or Yarn from the package manager declaration and lockfiles. You can change the runner before importing.
+Project Hub checks GitHub for newer releases at launch and every six hours. When an update is ready, a circled up arrow appears at the bottom right of the sidebar. Click it to verify the download, install the update, and restart. If commands are still running, Project Hub asks before stopping them.
 
-Package scripts call the package manager by script name. Edit the script body in your project and the next run picks it up.
-
-The **T3 Code** group shows commands from the local T3 Code panel for the same project folder. Project Hub reads the local database under `~/.t3/userdata` (or `T3CODE_HOME/userdata`) in read-only mode. It copies the name and command text into Project Hub once. Later edits in T3 Code stay separate. All imported commands start out stopped, regardless of any automatic triggers in T3 Code.
-
-Stop a command, then right-click it in the sidebar and choose **Edit Command** to change its settings.
-
-| Setting | Behavior |
-| --- | --- |
-| Auto-start | Starts the command when Project Hub opens. |
-| Auto-restart | Restarts after any exit, including success. Repeated quick exits increase the delay up to 30 seconds. **Stop** cancels retries. |
-| File watching | Restarts a running command on matching changes. Patterns such as `src/**/*.ts` start in the working directory. Avoid matching build output. |
-| Notifications | **Important** reports failures. **All** adds normal exits, file restarts, and terminal alerts. **None** silences them. |
+To check manually, open **Project Hub → Check for Updates…** on macOS or **Settings → Check for Updates…** on Windows. **About Project Hub** lives in the same menu. If your current copy predates the built-in updater, install the latest release once from the table above.
 
 </details>
 
-## Reclaim Rust build space
+## Quick start
 
-The **Rust Builds** row below a project’s commands shows the size of build folders inside that project. If all output lives elsewhere, the row says **External**. Click the row to see compiled artifacts first under **This project**, followed by **Other locations**. The estimated total at the bottom includes both groups. Use **Show in Finder** or **Show in Explorer** to open a folder.
+1. **Add a project folder.** Drop a folder onto the window or click **Add Project**. Project Hub looks for a favicon or app icon automatically, and you can swap it anytime with **… → Choose Icon…**.
+2. **Import scripts or save a command.** When you add a folder, Project Hub scans T3 Code, `package.json`, and `composer.json` so you can pick the scripts you want. Every imported command starts stopped. To save any other shell command, choose **… → Add Command…**.
+3. **Start, restart, and stop from the sidebar.** Hover a command to click play, restart, or stop, or right-click it for all command actions. Click inside a running terminal to type, paste, or answer interactive prompts.
+4. **Watch two commands side by side.** Right-click a second command in the same project and choose **Open Beside**, or Shift-click it. Drag the divider to resize panes, double-click it for equal widths, and right-click a command to choose **Close Pane** if you want to hide its terminal while the process keeps running.
+5. **Switch projects freely.** Jump to another project's logs or open **Changes** while your servers stay active. Click back later and your scrollback is still right where you left it.
 
-Project Hub looks for `Cargo.toml` in the root and up to five levels below it, including Rust components inside Laravel projects. It asks [Cargo for workspace metadata](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html) with `--frozen --no-deps`. Discovery never builds the project. Compiled artifacts and intermediate files appear separately if Cargo reports different locations. Overlapping directories count once.
+Here is how a full-stack Laravel app with a separate frontend and a local tunnel looks in one project. Leave **Working directory** blank to run in the project root.
 
-Choose **Refresh** after editing Cargo settings. Discovery uses the environment available to Project Hub and the configuration Cargo sees from the workspace directory. Overrides passed only to an individual build, such as `--target-dir` or shell-local variables, aren't visible. If Cargo can't resolve a manifest, the app labels the adjacent `target` path as an unverified default and disables cleanup there.
+| Command name | Script | Working directory | Reload behavior |
+| --- | --- | --- | --- |
+| API server | `php artisan serve` | Project root | Runs until stopped |
+| Queue worker | `php artisan queue:work` | Project root | Project Hub file watching on `app/**/*.php` |
+| Frontend | `bun run dev` | `apps/web` | Native hot reload inside Vite or your framework |
+| Production build | `bun run build` | `apps/web` | Run once with **Auto-restart** off |
+| Test watcher | `bun test --watch` | `apps/web` | Native watch mode |
+| Cloudflare tunnel | `cloudflared tunnel --url http://localhost:8000` | Project root | Auto-restart turned on |
 
-File events trigger a background measurement after two quiet seconds. Automatic scans run at most once every ten seconds per project, with a fifteen-second limit on batching continuous changes. Idle projects require no periodic size scans. Use **Refresh** to measure immediately.
+> [!TIP]
+> Working across three folders named `frontend`? Choose **… → Rename Project…** to give each one a display alias in the sidebar. Filtering matches both the alias and the real folder name. **Remove Project from List…** and **Remove Command from List…** only update local settings and never delete, move, or rename your files.
 
-**Only a verified workspace’s own `target` folder can be deleted.** Custom output folders, separate intermediate directories, shared locations, and paths set by environment overrides are read-only. Project Hub protects `.cargo`, `.rustup`, and the locations it sees in `CARGO_HOME`, `RUSTUP_HOME`, and `CARGO_INSTALL_ROOT`. The CLI and MCP server have no build cleanup action.
+Use **File → Reorder Projects** (or **… → Reorder Projects** beside any project) to arrange the sidebar. Drag a handle to the highlighted drop line, or focus a handle and press **Option** (macOS) or **Alt** (Windows) with **↑** or **↓**. Each move saves right away. Press **Esc** during a drag to cancel that move, then click **Done** when finished.
 
-Stop builds first, including those running outside Project Hub. Choose **Delete Output…** and check the path before confirming **Delete Build Output**. This permanently removes the entire selected folder, including binaries and installers. Cargo will rebuild artifacts as needed.
+To jump straight into your editor or file manager, open the project menu and choose **Open in VS Code** or **Open in Finder** (**Open in Explorer** on Windows). Choose **… → Configure Open In…** to set a different editor or file manager for that specific project (for example, choosing Bloom as the file manager and clicking **Save**, or **Reset** to go back to the default).
 
-Project Hub checks Cargo’s paths again before deleting. It requires a Cargo cache marker and artifact profile locks. It refuses cleanup if it finds busy locks, links, Rust installation files, project manifests, another saved project, the running app, or unrecognized top-level contents. A lock icon explains why a folder is read-only.
+## Builds, dev servers, and watchers
 
-## Work with coding agents
+### Hot reload and file watching
 
-Right-click a command and choose **Copy Context for AI** to review and edit its details and up to 100 recent lines before copying. Remove secrets first. This works with agent access turned off.
+**If the command already watches files**, leave **File watching** empty. Vite can hot reload your frontend, and `bun test --watch` can rerun tests without Project Hub restarting either process.
 
-### Connect an MCP client
+**If a process needs a restart to pick up changes**, give Project Hub a file pattern. For the queue worker above, stop the command, right-click it, choose **Edit Command…**, enter `app/**/*.php` under **File watching**, and click **Add**. Save the command and start it again.
 
-1. Open **Settings → AI Agents**. Set one project to **Read-only** for your first connection.
-2. Under **Tell your agent**, click **Copy prompt**, then **Save**. Keep Project Hub open.
-3. Paste the prompt into a local coding agent’s chat. It asks the agent to connect through MCP and report the shared projects, their access levels and running commands. The prompt includes the local executable path. It contains no project list, logs or credentials.
-4. Check the result against the sidebar. Projects set to **Off** should be absent. If the agent asks you to reload the client, do so and paste the same prompt again.
+Patterns start from the command's working directory and skip `.git`. When a matching file changes, Project Hub waits briefly for saves to settle and restarts the running process. Keep compiled output folders out of your watch patterns so a build doesn't trigger another restart loop.
 
-### Set up a client manually
+### Startup order, health checks, and auto-restart
 
-If your agent can’t configure MCP, choose **Manual setup** under **Settings → AI Agents**.
+Stop a command and choose **Edit Command…** to tune how it starts, recovers, and reports status.
 
-1. Select your client and click **Copy setup**, then **Save**. Keep Project Hub open.
-2. Add the copied entry to the file below, preserving any other servers. Reload the client’s MCP configuration or restart the client.
-3. Ask the agent to **“Use Project Hub to list shared projects and show which commands are running.”** You should see the project you shared.
-
-| Client | Where to put the copied setup |
+| Setting | What it does |
 | --- | --- |
-| [Codex](https://developers.openai.com/codex/mcp/) | Add the `[mcp_servers.project_hub]` table to `~/.codex/config.toml`. |
-| [Claude Code](https://code.claude.com/docs/en/mcp) | Merge the `project_hub` entry into `mcpServers` in the project’s `.mcp.json`. Keep machine-specific paths out of Git. |
-| [Cursor](https://cursor.com/docs/context/mcp) | Merge the `project_hub` entry into `mcpServers` in `~/.cursor/mcp.json`. |
+| Auto-start | Starts the command automatically when Project Hub opens. |
+| Auto-restart | Restarts the process after any exit (including exit code 0) unless you stop it manually. Repeated quick exits back off up to 30 seconds, and **Stop** cancels pending retries. |
+| Service & dependencies | Adds a description, service URL, HTTP health check path (such as `/up` or `/health`), exact terminal text to wait for, and other commands in the same project to start first. |
+| Notifications | **Important** reports failures. **All** adds normal exits, file-change restarts, terminal bells, and OSC 9 alerts. **None** silences notifications. |
 
-For other Model Context Protocol (MCP) clients, use **stdio** transport. Set the command to the full path of the bundled `ph` executable (`ph.exe` on Windows) and pass `mcp` as its only argument. The **Manual setup → CLI** tab shows the executable path for your installation. The client launches the server locally.
+A running command counts as ready once every configured check passes. Health checks send an HTTP `GET` to the service URL plus the health path and require a `2xx` response without following redirects. If both a health check and ready text are set, both must pass. When no checks are configured, a running process counts as ready right away.
 
-### Choose what to share
+Dependencies run within the same project, and Project Hub waits up to 60 seconds for each dependency to become ready before starting the command that needs it. Stopping a command leaves its dependencies running.
 
-Each project starts **Off**. **Read-only** shares the project path, command status, recent terminal output and Git change lists. **Control** also lets clients start, stop and restart any saved command in that project. Starting a command can start its dependencies. The tools cannot submit arbitrary shell text, edit commands, stage files or delete build output.
+### Terminals and rendering
+
+Each command runs inside a real pseudo-terminal powered by [xterm.js](https://xtermjs.org/), using login `zsh` on macOS or Windows PowerShell on Windows. Click a pane to focus keyboard shortcuts on it, and hover its header title to see the full shell command.
+
+Each terminal keeps up to 4,000 lines of scrollback in memory. Starting a fresh run replaces the previous terminal output. Visible terminals use WebGL by default and fall back to standard rendering when WebGL is unavailable. If you notice blank panes or garbled text, turn off **Settings → Hardware Acceleration**. That setting applies immediately on the current machine without restarting commands or clearing output.
+
+<details>
+<summary><strong>Script discovery details (package.json, composer.json, and T3 Code)</strong></summary>
+
+Choose **… → Import Scripts…** at any time to rescan a project. Project Hub checks the project root, direct subfolders, and directories under `apps/*`, `packages/*`, and `services/*`. It detects `npm`, `bun`, `pnpm`, or `yarn` from `packageManager` declarations and lockfiles, and you can override the runner in the import dialog before saving.
+
+Imported package scripts invoke the package manager by script name (such as `bun run dev` or `composer test`). When you edit the script body inside `package.json` or `composer.json`, the next run picks up your changes automatically.
+
+The **T3 Code** group reads commands saved in the local T3 Code panel for the same project folder by opening `~/.t3/userdata` (or `T3CODE_HOME/userdata`) in read-only mode. Project Hub copies the command name and script text once, so later edits in T3 Code stay separate. Importing or editing commands never executes them, and all imported commands start stopped regardless of any automatic triggers in T3 Code.
+
+</details>
+
+## Supporting tools
+
+Alongside running your commands, Project Hub includes supporting tools for coding agents, Git diffs, quick file edits, and local disk cleanup.
+
+<details>
+<summary><strong>Coding agents, MCP, and the <code>ph</code> CLI</strong></summary>
+
+When a server fails or a test breaks, right-click any command and choose **Copy Context for AI…** to inspect and edit the command details plus up to 100 recent terminal lines before copying. Strip any secrets first. This works even when agent access is turned off, and nothing is sent to an AI service.
+
+To let local coding agents inspect running stacks directly over MCP, open **Settings → AI Agents…**.
+
+1. Set one project to **Read-only** for your first test (every project starts **Off**).
+2. Under **Tell your agent**, click **Copy prompt**, then click **Save** and leave Project Hub open.
+3. Paste the prompt into your local coding agent's chat. The prompt includes the local `ph` executable path and asks the agent to connect over stdio MCP and report shared projects, access levels, and running commands. It contains no project list, logs, or credentials.
+4. Compare the agent's reply against your sidebar. Projects left **Off** should stay hidden. If the client needs a reload to register the MCP server, reload it and paste the same prompt again.
+
+**Read-only** exposes the project path, command status, recent terminal output, and Git change lists. **Control** also lets local clients start, stop, and restart saved commands in that project (which can also start configured dependencies). Agents cannot send arbitrary shell input, edit saved commands, stage Git files, or delete build folders.
 
 > [!IMPORTANT]
-> Access applies to all local clients running under your account. Selecting a client only changes the setup instructions. Review saved scripts before enabling **Control**. Terminal output can contain secrets and untrusted text. An agent may send the data it reads to its provider.
+> Access levels apply to every local client running under your OS user account. Switching clients in the dialog only changes the setup snippet. Review your saved commands before turning on **Control**. Terminal output can contain secrets or untrusted text, and an agent may send what it reads to its model provider.
 
-To revoke access, choose **Off** and click **Save**. Access preferences stay on this device and reset when importing a configuration. The CLI and MCP server connect to the desktop app over loopback using a temporary credential in the app configuration directory. Keep `agents.json` private.
+To revoke access, set a project back to **Off** and click **Save**. Access preferences stay on this machine and reset when importing a configuration. The CLI and MCP server talk to the desktop app over loopback using a temporary credential stored in the app configuration directory, so keep `agents.json` private.
 
-### MCP tools
-
-The first five tools work with **Read-only** or **Control**. The last three require **Control**.
-
-| Tool | Arguments | Result |
-| --- | --- | --- |
-| `list_projects` | None | Shared project names, IDs, paths and access levels. |
-| `get_project_status` | `project` | Saved commands, IDs, descriptions, dependencies, service checks, current state and exit codes. |
-| `get_changes` | `project` | Git branch and separate staged and working tree file lists, including untracked files. |
-| `get_logs` | `command`, optional `tail` | Recent terminal output. Defaults to 100 lines and accepts 1–500. |
-| `wait_until_ready` | `command`, optional `timeout` | Waits for readiness without starting the command. Defaults to 30 seconds and accepts 1–60. |
-| `start_command` | `command` | Starts a saved command if inactive. |
-| `stop_command` | `command` | Stops the command and leaves its dependencies running. |
-| `restart_command` | `command` | Restarts the command or starts it if stopped. |
-
-Every tool that takes `command` also accepts `project`. Use names or IDs. For example, call `get_logs` with `{"project":"Storefront","command":"API","tail":20}`. If names collide, use the IDs from `list_projects` and `get_project_status`.
-
-### Use the CLI
-
-In **Settings → AI Agents → Manual setup**, choose **CLI** and run the copied command in Terminal or PowerShell to verify access. If you add the executable’s directory to your PATH, you can use `ph` directly. Replace `Storefront` and `API` with your saved names.
+You can also drive Project Hub from any terminal with the bundled `ph` CLI (open **Settings → AI Agents… → Manual setup → CLI** to copy the executable path, or add its folder to your `PATH`).
 
 ```sh
 ph projects --json
@@ -173,49 +150,63 @@ ph status --project Storefront
 ph changes --project Storefront
 ph logs --project Storefront --command API --tail 100
 
-# These examples assume Control access.
+# Requires Control access for Storefront
 ph start --project Storefront --command API
 ph wait --project Storefront --command API --timeout 30
 ph restart --project Storefront --command API
 ph stop --project Storefront --command API
 ```
 
-Add `--json` for compact JSON and machine-readable operation errors. Start and restart return the current status immediately. Use `wait` to check readiness. Clearing or restarting a terminal affects what the agent can read.
+Pass `--json` for compact JSON output and machine-readable errors. `start` and `restart` return current status immediately, so follow with `wait` when you need to wait for readiness checks. Clearing or restarting a terminal changes what an agent sees in `logs`.
 
-If the client lists tools but cannot reach a project, run `ph projects --json` on the same machine. Check that Project Hub is open, the project is shared and you clicked **Save**. If you moved the app, copy the setup again to update the executable path.
+<details>
+<summary><strong>Manual MCP setup, tool reference, and troubleshooting</strong></summary>
 
-### Configure service readiness
+If your agent cannot edit its own MCP config, open **Settings → AI Agents… → Manual setup**, pick your client, click **Copy setup**, click **Save**, and keep Project Hub open. Add the entry to your client config while preserving existing servers, then reload or restart the client.
 
-In **Edit Command → Service & dependencies**, add a description, service URL, health check path such as `/up`, or exact text to match in the terminal. A running command is ready once all configured checks pass. A health check sends an HTTP GET to the service origin at the specified path and requires a 2xx response. Redirects aren't followed. Without checks, a running process counts as ready.
+| Client | Configuration file |
+| --- | --- |
+| [Codex](https://developers.openai.com/codex/mcp/) | Add the `[mcp_servers.project_hub]` table to `~/.codex/config.toml`. |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | Merge `project_hub` into `mcpServers` in your project's `.mcp.json` (keep machine-specific paths out of Git). |
+| [Cursor](https://cursor.com/docs/context/mcp) | Merge `project_hub` into `mcpServers` in `~/.cursor/mcp.json`. |
 
-Select other commands in the same project to start first. Project Hub waits up to 60 seconds for each dependency. Stopping a command leaves its dependencies running. Importing or editing a command never starts it.
+For any other MCP client, configure **stdio** transport with the full path to the bundled `ph` executable (`ph.exe` on Windows) and pass `mcp` as its only argument. After reloading, ask the agent to *"Use Project Hub to list shared projects and show which commands are running."*
 
-## Browse and edit project files
+The first five tools work with **Read-only** or **Control**, and the last three require **Control**.
 
-Choose **… → Explorer** from the project menu to browse its files while commands keep running. Click folders to expand or collapse them, or use the arrow keys. The tree remembers open folders when you switch views. Select a file to see a read-only preview of its current contents (UTF-8 text up to 512 KiB).
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `list_projects` | None | Shared project names, IDs, paths, and access levels. |
+| `get_project_status` | `project` | Saved commands, IDs, descriptions, dependencies, service checks, current state, and exit codes. |
+| `get_changes` | `project` | Git branch plus separate staged and working tree file lists, including untracked files. |
+| `get_logs` | `command`, optional `tail` | Recent terminal output (defaults to 100 lines, accepts 1–500). |
+| `wait_until_ready` | `command`, optional `timeout` | Waits for readiness without starting the command (defaults to 30 seconds, accepts 1–60). |
+| `start_command` | `command` | Starts a saved command if inactive. |
+| `stop_command` | `command` | Stops the command while leaving its dependencies running. |
+| `restart_command` | `command` | Restarts the command, or starts it if stopped. |
 
-Click **Edit** to load Monaco in the preview pane. Save with **⌘ S** on macOS or **Ctrl S** on Windows, then click **Done** to return to the preview. Saving updates the working file and refreshes Git status. Staged changes stay separate. Project Hub asks before discarding unsaved edits. If the file changes on disk, copy any edits you want to keep before closing the editor and reopening the latest version.
+Every tool that accepts `command` also accepts `project`, using either names or IDs (for instance `{"project":"Storefront","command":"API","tail":20}`). If two names collide, use the IDs returned by `list_projects` and `get_project_status`.
 
-**Explorer** and **Changes** use VS Code’s Material Icon Theme to distinguish files by name and extension. Explorer previews use Shiki’s Dark+ syntax highlighting. Unrecognized text files and files with too many tokens to highlight open as plain text. Both the icons and highlighting work offline.
+If an MCP client lists the tools but cannot reach a project, run `ph projects --json` on the same machine to verify that Project Hub is open, the project is shared, and you clicked **Save**. If you moved the app, copy the setup snippet again to update the executable path.
 
-The tree and preview update as files change on disk. In Git projects, green marks untracked or added files, amber marks edits, blue marks renames, and red marks conflicts or deletions. A colored dot on a folder shows changes inside it, even when collapsed. Hover a file for separate staged and working tree details. Use **Changes** for deleted files, diffs and staging.
+</details>
 
-## Review a diff
+</details>
 
-The sidebar’s **Changes** row shows green additions and red deletions for each expanded project. If files changed but there are no line counts to show, you’ll see the number of changed files instead. Clean projects show just **Changes**.
+### Git diffs, staging, and commits
 
-The **Changes** header shows the current branch, the number of distinct files, and the sum of staged and unstaged line additions and deletions. A file with both kinds of edits counts once. Each row shows its own line counts. Binary files contribute no lines. An asterisk marks a partial total when counts are unavailable, for example during a conflict or when untracked files exceed the scan limit.
-
-Choose **List** or **Tree** above the changed files. **Tree** groups just the changed paths by folder, including deleted files. Each folder shows how many files changed inside it and a colored status dot. Switching views keeps your diff open, and Project Hub remembers the layout.
-
-**Staged** shows what will go into your next commit. **Changes** shows edits you haven’t staged yet and untracked files. If you stage a file and edit it again, it appears in both lists. Click either entry to see exactly what belongs to that version.
+Click **Changes** directly under a project in the sidebar to inspect diffs, stage files, commit, and push while your dev servers keep running. The badge next to **Changes** shows the count of distinct changed files, and the green and red counters on the right show added and removed lines when available. Clean repositories show no badge. The header shows the current branch, distinct file count (a file with both staged and unstaged edits counts once), and combined line totals alongside per-file counts in each row.
 
 ![Unified diff showing staged changes to shipping rates, old and new line numbers, and highlighted edits](docs/images/changes.png)
 
+Inside **Changes**, switch the file column between **List** (flat list), **Changes by folder** (tree of changed paths, including deleted files), and **Explorer** (full project tree with ignored entries dimmed, where unchanged files open as previews and changed files open as diffs).
+
+**Staged** and **Changes** stay separate. If you stage a file and keep editing it, the file appears in both groups, and you can switch between **Staged** and **Working tree** above the diff when viewing from the tree. **Stage** and **Unstage** operate on whole files without touching working tree edits. **Stage All** includes untracked files across the repository, and **Unstage All** leaves files on disk. Resolve merge conflicts in your usual Git tools.
+
 <table>
   <tr>
-    <td width="50%"><strong>Split</strong><br>Compare the old and new code side by side.</td>
-    <td width="50%"><strong>Full File</strong><br>Click or drag the overview on the right to jump to edits.</td>
+    <td width="50%"><strong>Split</strong><br>Compare old and new lines side by side.</td>
+    <td width="50%"><strong>Full File</strong><br>Click or drag the overview bar on the right to jump straight to edits.</td>
   </tr>
   <tr>
     <td><a href="docs/images/split.png"><img src="docs/images/split.png" alt="Split diff with aligned old and new versions"></a></td>
@@ -223,18 +214,16 @@ Choose **List** or **Tree** above the changed files. **Tree** groups just the ch
   </tr>
 </table>
 
-**Stage** and **Unstage** update the Git index for a whole file and preserve your working tree edits. Use your usual Git tools to commit or resolve conflicts.
+Type a commit message above the file list (press Enter for multi-line messages), then choose **Commit** to save locally or open the arrow beside it for **Commit & Push**. When nothing is staged, Project Hub asks before including every change in the repository, including untracked files (**Cancel** or **Esc** keeps your draft). When files are staged, only those staged changes go into the commit.
 
-The active view refreshes every three seconds. It covers the entire repository, even if you opened a subfolder. Previews are limited to 512 KiB. For larger files, use **Diff** to see changed sections. Binary files show Git’s summary.
+Pushing also sends earlier local commits. If a push fails, the commit stays local and you can retry with **Push** in the header, even on a clean working tree. **Publish Branch** sets up tracking automatically when there is a single remote (with multiple remotes, set a same-name upstream in Git first). Project Hub uses your existing Git identity, hooks, and authentication.
 
-### Review Markdown
-
-Select a Markdown file and switch between **Diff**, **Raw**, and **Preview**. Choose the file under **Staged** to read exactly what you’re committing, or under **Changes** to read the working copy. For a deleted file, you can still read the version before deletion.
+Select any Markdown file in **Changes** to switch between **Diff**, **Raw**, and **Preview**. Pick the file under **Staged** to proofread what you are about to commit, or under **Changes** to read the working copy. Deleted Markdown files still show their pre-deletion contents. Preview loads up to 16 local images from the repository (up to 512 KiB each) and keeps remote images offline.
 
 <table>
   <tr>
     <td width="50%"><strong>Raw</strong><br>Read the complete Markdown source.</td>
-    <td width="50%"><strong>Preview</strong><br>Check the rendered headings, code, and tables.</td>
+    <td width="50%"><strong>Preview</strong><br>Check rendered headings, code blocks, and tables.</td>
   </tr>
   <tr>
     <td><a href="docs/images/raw.png"><img src="docs/images/raw.png" alt="Raw Markdown source for the Storefront README"></a></td>
@@ -242,7 +231,37 @@ Select a Markdown file and switch between **Diff**, **Raw**, and **Preview**. Ch
   </tr>
 </table>
 
-Preview loads up to 16 local images from the repository, each up to 512 KiB. Remote images stay offline.
+Git counts, diffs, and Explorer refresh automatically after filesystem changes and when the app regains focus (use **Refresh** if a filesystem event is missed). Git counts and commits always cover the entire repository even when you add a subfolder. An asterisk beside line counts marks a partial total during conflicts or when untracked files exceed the scan limit. Binary files show Git's summary and contribute no line counts, and file previews cap at 512 KiB (use **Diff** for larger files).
+
+### Quick file previews and edits
+
+Choose **… → Explorer** (or press **⇧⌘E** on macOS / **Ctrl+Shift+E** on Windows) when you want to browse a project's files or make a quick tweak without leaving your running logs. For longer coding sessions, use **… → Open in VS Code** (or your configured editor).
+
+- **Offline icons and highlighting.** Explorer and Changes use VS Code's Material Icon Theme, and previews use Shiki's Dark+ syntax highlighting for UTF-8 files up to 512 KiB (falling back to plain text when unrecognized or too large to highlight). Markdown files toggle between **Preview** and **Raw**.
+- **On-demand quick edits.** Click **Edit** in the preview pane to open Monaco inline. Press **⌘S** (macOS) or **Ctrl+S** (Windows) to save, then click **Done** to return to the preview. Saving updates the working file and refreshes Git status while keeping staged changes separate. Project Hub warns before discarding unsaved edits and alerts you if the file changed on disk.
+- **Live Git markers.** Folders remember their open state as you switch views, and arrow keys navigate the tree. Green marks untracked or added files, amber marks edits, blue marks renames, and red marks conflicts or deletions. Colored dots appear on collapsed parent folders, and hovering a file shows separate staged and working tree details.
+
+### Project size and local storage cleanup
+
+Below each project's commands, the **Project Size** row estimates the disk footprint of the folder, including hidden files, dependencies, and build output (skipping symlinks and other mounted filesystems). A **≥** prefix means some files couldn't be measured. At the bottom of the sidebar, **All Projects** totals every saved project even when filtered or collapsed, counting nested and duplicate roots once.
+
+Click any project's **Project Size** row to open **Project Storage**, which breaks down detected local folders including Node.js `node_modules`, Composer `vendor`, Python `.venv` or `venv`, Next.js `.next`, and Cargo/Rust `target` directories (with external Rust target directories listed separately and excluded from the project's size). Use **Show in Finder** (**Show in Explorer** on Windows) beside any entry to reveal that folder on disk.
+
+- **Clear Node.js or Composer dependencies.** Stop running commands and external installs, verify the path and size in **Project Storage**, click **Clear node_modules…** or **Clear vendor…**, and confirm **Delete Permanently**. Your manifest and lockfile stay untouched so you can reinstall whenever you return to that project.
+- **Clean up Rust builds.** Stop active builds (including ones outside Project Hub), review the verified paths, and click **Clean Up Rust Builds…** to remove eligible workspace `target` folders in one step. Cargo rebuilds artifacts the next time you compile.
+
+<details>
+<summary><strong>Storage safety checks and background scanning details</strong></summary>
+
+Project Hub verifies every folder before allowing deletion and shows a lock icon whenever a path is read-only.
+
+- **Node.js and Composer rules.** Node.js folders require a local `package.json` plus a lockfile or installation marker. Composer folders require a local `composer.json`, an autoloader, and installed package metadata. Project Hub refuses deletion if it finds Git-tracked files, nested repositories, other saved projects, or unrecognized contents, and it skips linked folders. Python virtual environments and `.next` folders are read-only.
+- **Rust discovery.** Project Hub scans for `Cargo.toml` in the project root and up to five levels deep (including Rust components inside mixed repos like Laravel apps) and queries [Cargo workspace metadata](https://doc.rust-lang.org/cargo/commands/cargo-metadata.html) with `--frozen --no-deps` without ever triggering a build. Compiled artifacts and intermediate files appear separately if Cargo reports different locations, and overlapping directories count once. Per-build CLI flags such as `--target-dir` or shell-local environment variables aren't visible to discovery. Click **Refresh** after editing Cargo settings.
+- **Rust cleanup safety rules.** Only a verified workspace's own `target` folder can be deleted. Custom output folders, separate intermediate directories, shared locations, unverified defaults (when Cargo cannot resolve a manifest), and paths set via environment overrides stay read-only. Project Hub protects `.cargo`, `.rustup`, `CARGO_HOME`, `RUSTUP_HOME`, and `CARGO_INSTALL_ROOT`, re-verifies Cargo paths before deleting, requires a Cargo cache marker and artifact profile locks, and refuses cleanup on busy locks, links, manifests, other saved projects, the running app, or unrecognized top-level contents.
+- **No agent cleanup.** Neither the `ph` CLI nor the MCP server exposes any build or dependency deletion action.
+- **Background scan cadence.** File events trigger a background measurement after two quiet seconds, capped at once every ten seconds per project (with a fifteen-second cap on batching continuous changes). Idle projects run no periodic scans, and unchanged dependency or build directories reuse cached measurements. Shared hard links across separate projects can make **All Projects** higher than the space freed by deleting a single project. Click **Refresh** inside **Project Storage** to measure right away.
+
+</details>
 
 ## Keyboard shortcuts
 
@@ -251,42 +270,45 @@ Preview loads up to 16 local images from the repository, each up to 512 KiB. Rem
 | Add a project | ⌘ O | Ctrl O |
 | Add a command | ⌘ N | Ctrl N |
 | Import scripts | ⇧ ⌘ I | Ctrl Shift I |
-| Run or stop a command | ⌘ R | Ctrl R |
-| Restart a command | ⇧ ⌘ R | Ctrl Shift R |
+| Run or stop the active command | ⌘ R | Ctrl R |
+| Restart the active command | ⇧ ⌘ R | Ctrl Shift R |
 | Switch between the first nine commands | ⌘ 1–9 | Ctrl 1–9 |
-| Clear scrollback | ⌘ K | Ctrl K |
+| Clear terminal scrollback | ⌘ K | Ctrl K |
 | Show Explorer | ⇧ ⌘ E | Ctrl Shift E |
-| Show changes | ⇧ ⌘ G | Ctrl Shift G |
-| Save in Explorer | ⌘ S | Ctrl S |
+| Show Changes | ⇧ ⌘ G | Ctrl Shift G |
+| Save an open file in Explorer | ⌘ S | Ctrl S |
+| Commit from the message field | ⌘ Enter | Ctrl Enter |
 | Refresh Changes or Explorer | ⌘ R | Ctrl R |
 
-## Back up and restore settings
+## Back up, safety, and local settings
 
-Choose **File → Export Configuration…** to save a JSON file with all projects, aliases, icon paths, Open In preferences, commands and their settings, sidebar width, diff view, and hardware acceleration preference. The backup contains paths and plain-text commands. Project files, icon images, and terminal output stay on your machine.
+### Export and import configuration
 
-To restore, stop any running commands and choose **File → Import Configuration…**. Review the counts before confirming. Import replaces the current list and preferences. You can also choose an existing `projects.json` to replace just the projects and commands. Only import files you trust. Commands stay stopped during import, and auto-start applies the next time you open Project Hub.
+Choose **File → Export Configuration…** to save a JSON backup containing your projects, aliases, custom icon paths, Open In preferences, saved commands and their settings, sidebar width, diff view, and hardware acceleration setting. The backup excludes project files, icon images, and terminal output.
 
-## What stays on your machine
+To restore on the same or another machine, stop running commands and choose **File → Import Configuration…**. Review the project and command counts before confirming. Importing replaces your current list and display preferences (you can also import a raw `projects.json` to replace only projects and commands). Only import files you trust. Imported commands stay stopped during import, and any saved **Auto-start** settings apply the next time Project Hub opens.
 
-Project Hub saves project paths, display names, and commands in plain text. Keep secrets out of saved commands. Each terminal holds up to 4,000 lines of scrollback in memory. Starting a new run replaces the previous terminal.
+### What stays on your machine
 
-Commands run with your account’s permissions in login zsh on macOS or Windows PowerShell on Windows. Review scripts before running them or turning on auto-start.
+- Project Hub stores project paths, display names, and commands in plain text locally, so keep secrets out of saved commands.
+- Commands execute with your OS user account's permissions inside login `zsh` (macOS) or Windows PowerShell (Windows). Review scripts before running them or turning on **Auto-start**.
+- Renaming or removing projects in the sidebar only edits local settings and leaves your files on disk intact.
 
 <details>
-<summary><strong>Settings locations and migration</strong></summary>
+<summary><strong>Settings file locations and macOS Swift migration</strong></summary>
 
 | Platform | Settings file |
 | --- | --- |
 | macOS | `~/Library/Application Support/com.sitefinitysteve.projecthub/projects.json` |
 | Windows | `%APPDATA%\com.sitefinitysteve.projecthub\projects.json` |
 
-On first launch, the Mac app copies settings from the original Swift build if it finds `~/Library/Application Support/Project Hub/projects.json`. The original stays intact. Auto-start settings carry over.
+On first launch on macOS, if `~/Library/Application Support/Project Hub/projects.json` from the original Swift build is present, Project Hub copies those settings into the new path while leaving the original file untouched. Auto-start settings carry over.
 
 </details>
 
 ## Development
 
-Project Hub uses [Tauri](https://tauri.app/), Rust, Vue, and TypeScript. [xterm.js](https://xtermjs.org/) powers the terminals and [diff2html](https://github.com/rtfpessoa/diff2html) renders Git diffs.
+Project Hub is built with [Tauri](https://tauri.app/), Rust, React, and TypeScript, using [xterm.js](https://xtermjs.org/) for terminals, [diff2html](https://github.com/rtfpessoa/diff2html) for diffs, Monaco for quick edits, and Shiki for file previews.
 
 [Build and test locally](docs/development.md) · [Report a bug](https://github.com/sitefinitysteve/project-hub/issues/new) · [Prepare a release](docs/releases.md)
 
@@ -294,5 +316,5 @@ Project Hub uses [Tauri](https://tauri.app/), Rust, Vue, and TypeScript. [xterm.
 
 <p align="center">
   Created by <strong>Steve McNiven-Scott</strong> at <a href="https://www.sitefinitysteve.com/"><strong>SitefinitySteve</strong></a><br>
-  <a href="https://www.sitefinitysteve.com/">www.sitefinitysteve.com</a> &nbsp; · &nbsp; <a href="LICENSE">MIT License</a>
+  <a href="https://www.sitefinitysteve.com/">www.sitefinitysteve.com</a> · <a href="LICENSE">MIT License</a>
 </p>

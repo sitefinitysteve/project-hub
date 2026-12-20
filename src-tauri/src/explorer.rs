@@ -1,18 +1,15 @@
 use crate::{git::PREVIEW_LIMIT, workspace};
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
 use std::{
     collections::HashMap,
     fs,
     io::{Read, Write},
     path::{Component, Path, PathBuf},
-    sync::Mutex,
-    time::Duration,
 };
-use tauri::{ipc::Channel, AppHandle, State};
+use tauri::AppHandle;
 
 fn project_root(app: AppHandle, id: &str) -> Result<PathBuf, String> {
-    let project = workspace::load(app)?
+    let project = workspace::read_projects(&app)?
         .into_iter()
         .find(|p| p.id == id)
         .ok_or("Project unavailable")?;
@@ -80,13 +77,41 @@ pub async fn list_folders(
 ) -> Result<Folders, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let root = project_root(app, &id)?;
-        Ok(folders
-            .into_iter()
-            .map(|path| {
-                let result = children(&root, &path);
-                (path, result)
-            })
-            .collect())
+        if folders.len() <= 1 {
+            return Ok(folders
+                .into_iter()
+                .map(|path| {
+                    let result = children(&root, &path);
+                    (path, result)
+                })
+                .collect());
+        }
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get().min(8))
+            .unwrap_or(4)
+            .min(folders.len());
+        let chunk_size = folders.len().div_ceil(workers);
+        std::thread::scope(|s| {
+            let handles: Vec<_> = folders
+                .chunks(chunk_size)
+                .map(|chunk| {
+                    let root = &root;
+                    s.spawn(move || {
+                        chunk
+                            .iter()
+                            .map(|path| (path.clone(), children(root, path)))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            let mut result = HashMap::with_capacity(folders.len());
+            for handle in handles {
+                if let Ok(items) = handle.join() {
+                    result.extend(items);
+                }
+            }
+            Ok(result)
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -97,12 +122,18 @@ fn preview(root: &Path, path: &str) -> Result<String, String> {
 }
 
 fn read_file(file: &Path) -> Result<String, String> {
-    if !file.is_file() {
+    let opened = fs::File::open(file).map_err(|e| e.to_string())?;
+    let meta = opened.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() {
         return Err("Only regular files can be previewed.".into());
     }
-    let mut bytes = Vec::new();
-    fs::File::open(file)
-        .and_then(|f| f.take(PREVIEW_LIMIT + 1).read_to_end(&mut bytes))
+    if meta.len() > PREVIEW_LIMIT {
+        return Err("File exceeds the 512 KiB preview limit.".into());
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    opened
+        .take(PREVIEW_LIMIT + 1)
+        .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
     if bytes.len() as u64 > PREVIEW_LIMIT {
         return Err("File exceeds the 512 KiB preview limit.".into());
@@ -162,49 +193,6 @@ pub async fn save_text(
     })
     .await
     .map_err(|e| e.to_string())?
-}
-
-#[derive(Default)]
-pub struct Monitor(Mutex<Option<(u32, RecommendedWatcher)>>);
-
-#[tauri::command]
-pub fn watch_explorer(
-    app: AppHandle,
-    monitor: State<Monitor>,
-    id: String,
-    channel: Channel<()>,
-) -> Result<(), String> {
-    let root = project_root(app, &id)?;
-    let (tx, mut rx) = tokio::sync::mpsc::channel(1);
-    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        if !event.is_ok_and(|e| e.kind.is_access()) {
-            let _ = tx.try_send(());
-        }
-    })
-    .map_err(|e| e.to_string())?;
-    watcher
-        .watch(&root, RecursiveMode::Recursive)
-        .map_err(|e| e.to_string())?;
-    *monitor.0.lock().unwrap() = Some((channel.id(), watcher));
-    // A checkout or build can produce thousands of events in a single burst.
-    tauri::async_runtime::spawn(async move {
-        while rx.recv().await.is_some() {
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            let _ = rx.try_recv();
-            if channel.send(()).is_err() {
-                break;
-            }
-        }
-    });
-    Ok(())
-}
-
-#[tauri::command]
-pub fn unwatch_explorer(monitor: State<Monitor>, channel_id: u32) {
-    let mut active = monitor.0.lock().unwrap();
-    if active.as_ref().is_some_and(|(id, _)| *id == channel_id) {
-        *active = None;
-    }
 }
 
 #[cfg(test)]

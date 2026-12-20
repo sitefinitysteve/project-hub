@@ -1,6 +1,6 @@
 # Project Hub
 
-- Keep one Tauri app for macOS and Windows. Vue and TypeScript live in `src/`. Rust owns PTYs, Git, file watching, and settings in `src-tauri/src/`.
+- Keep one Tauri app for macOS and Windows. React and TypeScript live in `src/`. Rust owns PTYs, Git, file watching, and settings in `src-tauri/src/`.
 - **Never delete, move, or rename project files when changing the sidebar.** Aliases and removals only update local settings. Preserve existing settings on upgrade.
 - Import scripts as stopped commands. Never execute a script during discovery, import, or editing.
 - Pass Git paths as literal arguments. Keep staged and working tree changes separate.

@@ -1,9 +1,9 @@
-import { shallowReactive, watch } from 'vue'
+import { observable, observe } from 'mobx'
 
 const key = 'collapsedProjects'
 
-export function useCollapsedProjects(report: (error: unknown) => void) {
-  const collapsed = shallowReactive(new Set<string>())
+export function loadCollapsedProjects(report: (error: unknown) => void) {
+  const collapsed = observable.set<string>()
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
     if (Array.isArray(saved)) {
@@ -13,7 +13,7 @@ export function useCollapsedProjects(report: (error: unknown) => void) {
     report(error)
   }
 
-  watch(collapsed, () => {
+  observe(collapsed, () => {
     try {
       localStorage.setItem(key, JSON.stringify([...collapsed]))
     } catch (error) {

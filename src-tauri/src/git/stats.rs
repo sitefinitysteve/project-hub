@@ -85,14 +85,33 @@ fn untracked(root: &Path, paths: Vec<String>, stats: &mut Stats) {
         {
             continue;
         }
+        let Ok(mut file) = fs::File::open(path) else {
+            continue;
+        };
+        // Inspect the first 8 KiB before reading the rest so untracked binaries short-circuit.
         bytes.clear();
-        let read =
-            fs::File::open(path).and_then(|file| file.take(meta.len() + 1).read_to_end(&mut bytes));
-        budget -= meta.len();
-        if read.is_err() || bytes.len() as u64 != meta.len() {
+        let probe_len = meta.len().min(8000);
+        if file
+            .by_ref()
+            .take(probe_len)
+            .read_to_end(&mut bytes)
+            .is_err()
+        {
             continue;
         }
-        let lines = (!bytes[..bytes.len().min(8000)].contains(&0)).then(|| Lines {
+        if bytes.contains(&0) {
+            stats.insert(format!("-{name}"), None);
+            continue;
+        }
+        let remaining = meta.len().saturating_sub(bytes.len() as u64);
+        if remaining > 0 && file.take(remaining + 1).read_to_end(&mut bytes).is_err() {
+            continue;
+        }
+        budget -= meta.len();
+        if bytes.len() as u64 != meta.len() {
+            continue;
+        }
+        let lines = Some(Lines {
             added: bytes.iter().filter(|&&b| b == b'\n').count() as u64
                 + u64::from(!bytes.is_empty() && !bytes.ends_with(b"\n")),
             removed: 0,
@@ -109,17 +128,35 @@ pub async fn line_stats(
     new_files: Vec<String>,
 ) -> Result<Stats, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut stats = Stats::new();
-        if staged {
-            tracked(&root, true, &mut stats)?;
-        }
-        if working {
-            tracked(&root, false, &mut stats)?;
-        }
-        if !new_files.is_empty() {
-            untracked(&root, new_files, &mut stats);
-        }
-        Ok(stats)
+        std::thread::scope(|s| {
+            let staged_handle = staged.then(|| {
+                let root = &root;
+                s.spawn(move || {
+                    let mut map = Stats::new();
+                    tracked(root, true, &mut map)?;
+                    Ok::<_, String>(map)
+                })
+            });
+            let working_handle = working.then(|| {
+                let root = &root;
+                s.spawn(move || {
+                    let mut map = Stats::new();
+                    tracked(root, false, &mut map)?;
+                    Ok::<_, String>(map)
+                })
+            });
+            let mut stats = Stats::new();
+            if !new_files.is_empty() {
+                untracked(&root, new_files, &mut stats);
+            }
+            if let Some(handle) = staged_handle {
+                stats.extend(handle.join().map_err(|_| "Git stats thread panicked")??);
+            }
+            if let Some(handle) = working_handle {
+                stats.extend(handle.join().map_err(|_| "Git stats thread panicked")??);
+            }
+            Ok(stats)
+        })
     })
     .await
     .map_err(|e| e.to_string())?

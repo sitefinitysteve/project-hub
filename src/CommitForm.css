@@ -1,0 +1,140 @@
+.commit-form {
+  padding: 4px 12px 8px;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.message-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: 19vh;
+}
+.message-input::after,
+.message-input textarea {
+  grid-area: 1/1;
+  box-sizing: border-box;
+  min-height: 28px;
+  max-height: 19vh;
+  padding: 4px 7px;
+  border: 1px solid #ffffff26;
+  border-radius: 4px;
+  font: inherit;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #ffffff04;
+  resize: none;
+}
+.message-input::after {
+  content: attr(data-message) ' ';
+  visibility: hidden;
+  overflow: hidden;
+}
+.message-input textarea:focus {
+  border-color: #3699d9;
+  box-shadow: none;
+}
+.message-input textarea::placeholder {
+  color: #999fa7;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.commit-split {
+  position: relative;
+  display: flex;
+  border-radius: 4px;
+  background: #224454;
+}
+.commit-split:has(.commit-main:enabled) {
+  background: #0e639c;
+}
+.commit-split > button {
+  height: 28px;
+  font-weight: 400;
+  border-radius: 4px;
+  color: #fff;
+  gap: 5px;
+}
+.commit-split > button:disabled,
+.commit-split:has(.commit-main:disabled) > button.commit-options {
+  color: #ffffff70;
+}
+.commit-split > button:hover:enabled,
+.commit-split > button[aria-expanded='true'] {
+  background: #ffffff17;
+  color: white;
+}
+.commit-main {
+  flex: 1;
+}
+.commit-options {
+  position: relative;
+  width: 28px;
+  padding: 0;
+}
+.commit-options::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  inset-block: 5px;
+  width: 1px;
+  background: #ffffff38;
+}
+.commit-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline: 0;
+  padding: 4px;
+  border: 1px solid #ffffff20;
+  background: #23262b;
+  border-radius: 6px;
+  box-shadow: 0 6px 18px #0006;
+  z-index: 3;
+}
+.commit-menu button {
+  width: 100%;
+  justify-content: flex-start;
+  font-size: 12px;
+  border-radius: 4px;
+}
+.commit-menu button:enabled:is(:hover, :focus-visible) {
+  background: #0e639c;
+  color: white;
+  outline: none;
+}
+.commit-menu button:enabled:is(:hover, :focus-visible) small {
+  color: inherit;
+}
+.commit-hint {
+  display: block;
+  padding: 6px 8px;
+  line-height: 1.4;
+}
+.confirm-all {
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.confirm-all small {
+  display: block;
+  color: var(--muted);
+}
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  gap: 6px;
+  margin-top: 8px;
+}
+.confirm-actions button {
+  height: 28px;
+  padding-inline: 7px;
+  flex: 1 0 auto;
+}
+.confirm-actions .confirm-commit {
+  background: #0e639c;
+  color: white;
+  flex-grow: 3;
+}
+.confirm-actions .confirm-commit:hover:enabled {
+  background: #1576b6;
+}

@@ -1,4 +1,8 @@
-import { createApp } from 'vue'
-import App from './App.vue'
+import { createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { configure } from 'mobx'
 import './style.css'
-createApp(App).mount('#app')
+import App from './App'
+
+configure({ enforceActions: 'never' })
+createRoot(document.getElementById('app')!).render(createElement(App))

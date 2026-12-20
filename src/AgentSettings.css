@@ -1,0 +1,10 @@
+.agent-settings .formbody > .segments {
+  align-self: flex-start;
+}
+.agent-settings textarea {
+  flex: none;
+}
+.agent-settings .prompt {
+  font-family: inherit;
+  overflow-wrap: anywhere;
+}

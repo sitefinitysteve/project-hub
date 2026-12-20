@@ -1,9 +1,7 @@
-import { reactive, markRaw, watch } from 'vue'
-import { Terminal } from '@xterm/xterm'
-import { FitAddon } from '@xterm/addon-fit'
+import { makeObservable, observable, reaction, runInAction } from 'mobx'
+import type { Terminal, FitAddon } from './terminal'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow, UserAttentionType } from '@tauri-apps/api/window'
-import '@xterm/xterm/css/xterm.css'
 import type { CommandSpec, Project } from './model'
 import { title } from './model'
 import { dependencyError, serviceError, terminalTail } from './services'
@@ -22,6 +20,13 @@ type Phase =
   | 'Stopped'
   | 'Exited'
   | 'Failed'
+function decodeBase64(data: string) {
+  const binary = atob(data)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
 export class Session {
   phase: Phase = 'Ready'
   reason = ''
@@ -72,7 +77,7 @@ export class Session {
           resolve()
         }
         const timer = window.setTimeout(finish, seconds * 1000)
-        const unwatch = watch(state, (result) => {
+        const unwatch = reaction(state, (result) => {
           if (result !== 'pending') finish()
         })
       })
@@ -83,6 +88,10 @@ export class Session {
       )
   }
   private fit?: FitAddon
+  private fitFrame?: number
+  private writeSeq = 0
+  private lastCols = 0
+  private lastRows = 0
   private retry?: number
   private watch?: number
   private restartRequested = false
@@ -97,7 +106,18 @@ export class Session {
     public project: Project,
     public command: CommandSpec,
     private report: (msg: string) => void,
-  ) {}
+  ) {
+    makeObservable<this, 'healthy' | 'matched' | 'generation' | 'restartRequested'>(this, {
+      phase: observable,
+      reason: observable,
+      exitCode: observable,
+      term: observable.ref,
+      healthy: observable,
+      matched: observable,
+      generation: observable,
+      restartRequested: observable,
+    })
+  }
   private notify(text: string, important = false) {
     const level = this.command.notifications
     if (level === 'None' || (!important && level === 'Important')) return
@@ -107,23 +127,40 @@ export class Session {
   }
   attach(host?: HTMLElement) {
     this.observer?.disconnect()
+    if (this.fitFrame !== undefined) {
+      cancelAnimationFrame(this.fitFrame)
+      this.fitFrame = undefined
+    }
     this.host = host
     if (!host || !this.term) return
     host.replaceChildren()
     if (this.term.element) host.append(this.term.element)
     else this.term.open(host)
-    this.observer = markRaw(new ResizeObserver(() => this.fit?.fit()))
+    const scheduleFit = () => {
+      if (this.fitFrame !== undefined) return
+      this.fitFrame = requestAnimationFrame(() => {
+        this.fitFrame = undefined
+        if (this.host && !this.host.hidden) this.fit?.fit()
+      })
+    }
+    this.observer = new ResizeObserver(scheduleFit)
     this.observer.observe(host)
-    this.fit?.fit()
+    if (!host.hidden) this.fit?.fit()
   }
   dispose() {
-    this.generation++
+    runInAction(() => {
+      this.generation++
+      this.term?.dispose()
+      this.term = undefined
+    })
+    if (this.fitFrame !== undefined) {
+      cancelAnimationFrame(this.fitFrame)
+      this.fitFrame = undefined
+    }
     clearTimeout(this.healthTimer)
     clearTimeout(this.watch)
     clearTimeout(this.retry)
     this.observer?.disconnect()
-    this.term?.dispose()
-    this.term = undefined
   }
   async start() {
     if (this.active) return
@@ -133,6 +170,7 @@ export class Session {
     this.matched = this.healthy = false
     const generation = this.generation
     const cancelled = () => this.generation !== generation
+    let terminal: typeof import('./terminal')
     try {
       const error =
         serviceError(this.command) || dependencyError(this.command, this.project.commands)
@@ -146,6 +184,10 @@ export class Session {
         await other.waitReady(60, cancelled)
         if (cancelled()) return
       }
+      this.reason = ''
+      this.phase = 'Starting'
+      terminal = await import('./terminal')
+      if (cancelled()) return
     } catch (e) {
       if (cancelled()) return
       this.phase = 'Failed'
@@ -153,35 +195,35 @@ export class Session {
       this.notify(this.reason, true)
       return
     }
-    this.reason = ''
-    this.phase = 'Starting'
     this.started = Date.now()
     const id = this.command.id
-    const term = markRaw(
-      new Terminal({
-        scrollback: 4000,
-        cols: 96,
-        rows: 28,
-        fontSize: 13,
-        lineHeight: 1.25,
-        fontFamily: 'Menlo, Consolas, monospace',
-        cursorBlink: true,
-        theme: {
-          background: '#121417',
-          foreground: '#dce1e7',
-          cursor: '#5ee3bc',
-          selectionBackground: '#2d5149',
-        },
-      }),
-    )
+    const term = new terminal.Terminal({
+      scrollback: 4000,
+      cols: 96,
+      rows: 28,
+      fontSize: 13,
+      lineHeight: 1.25,
+      fontFamily: 'Menlo, Consolas, monospace',
+      cursorBlink: true,
+      theme: {
+        background: '#121417',
+        foreground: '#dce1e7',
+        cursor: '#5ee3bc',
+        selectionBackground: '#2d5149',
+      },
+    })
     this.term = term
-    const fit = (this.fit = markRaw(new FitAddon()))
+    const fit = (this.fit = new terminal.FitAddon())
     term.loadAddon(fit)
     term.onData((data) => {
       if (this.phase === 'Running') void invoke('input', { id, data }).catch(this.report)
     })
     term.onResize(({ cols, rows }) => {
-      if (this.phase === 'Running') void invoke('resize', { id, cols, rows })
+      if (this.phase === 'Running' && (cols !== this.lastCols || rows !== this.lastRows)) {
+        this.lastCols = cols
+        this.lastRows = rows
+        void invoke('resize', { id, cols, rows })
+      }
     })
     term.onBell(() => this.notify('Terminal bell'))
     term.parser.registerOscHandler(9, (msg) => {
@@ -193,21 +235,27 @@ export class Session {
     channel.onmessage = (msg) => {
       if (this.term !== term) return
       switch (msg.event) {
-        case 'output':
+        case 'output': {
+          const seq = ++this.writeSeq
           term.write(
-            Uint8Array.from(atob(msg.data), (c) => c.charCodeAt(0)),
+            decodeBase64(msg.data),
             this.command.readyText && !this.matched
               ? () => {
                   if (
+                    seq === this.writeSeq &&
                     this.term === term &&
                     this.command.readyText &&
+                    !this.matched &&
                     this.logs(500).includes(this.command.readyText)
                   )
-                    this.matched = true
+                    runInAction(() => {
+                      this.matched = true
+                    })
                 }
               : undefined,
           )
           break
+        }
         case 'warning':
           this.notify(msg.data, true)
           break
@@ -235,8 +283,12 @@ export class Session {
       })
       if (term !== this.term) return
       if (this.phase === 'Starting') {
-        this.phase = 'Running'
+        runInAction(() => {
+          this.phase = 'Running'
+        })
         void this.probe(term)
+        this.lastCols = term.cols
+        this.lastRows = term.rows
         void invoke('resize', { id, cols: term.cols, rows: term.rows })
       } else if (this.phase === 'Stopping') await invoke('stop', { id })
     } catch (e) {
@@ -274,7 +326,7 @@ export class Session {
   }
   stop(restart = false) {
     clearTimeout(this.healthTimer)
-    if (this.phase === 'Waiting') {
+    if (this.phase === 'Waiting' || (this.phase === 'Starting' && !this.term)) {
       this.generation++
       this.phase = 'Stopped'
       this.reason = ''
@@ -292,4 +344,4 @@ export class Session {
     void invoke('stop', { id: this.command.id }).catch(this.report)
   }
 }
-export const sessions = reactive(new Map<string, Session>())
+export const sessions = observable.map<string, Session>(undefined, { deep: false })
