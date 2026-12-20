@@ -1,3 +1,4 @@
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use std::{
     io::{BufReader, Read},
@@ -5,7 +6,9 @@ use std::{
     process::{Command, Stdio},
 };
 
-fn run(dir: &Path, args: &[&str], diff: bool) -> Result<(String, bool), String> {
+const PREVIEW_LIMIT: u64 = 512 * 1024;
+
+fn run_bytes(dir: &Path, args: &[&str], diff: bool) -> Result<(Vec<u8>, bool), String> {
     #[cfg(windows)]
     let mut cmd = Command::new("git.exe");
     #[cfg(not(windows))]
@@ -44,7 +47,11 @@ fn run(dir: &Path, args: &[&str], diff: bool) -> Result<(String, bool), String> 
     }
     let stderr = child.stderr.take().unwrap();
     let errors = std::thread::spawn(move || collect(stderr, 8192));
-    let limit = if diff { 512 * 1024 } else { 16 * 1024 * 1024 };
+    let limit = if diff {
+        PREVIEW_LIMIT
+    } else {
+        16 * 1024 * 1024
+    };
     let mut bytes = collect(child.stdout.take().unwrap(), limit);
     let status = child.wait().map_err(|e| e.to_string())?;
     let err = errors.join().unwrap_or_default();
@@ -60,6 +67,11 @@ fn run(dir: &Path, args: &[&str], diff: bool) -> Result<(String, bool), String> 
         return Err("Too many changed paths to display".into());
     }
     bytes.truncate(limit as usize);
+    Ok((bytes, truncated))
+}
+
+fn run(dir: &Path, args: &[&str], diff: bool) -> Result<(String, bool), String> {
+    let (bytes, truncated) = run_bytes(dir, args, diff)?;
     let text = if diff {
         String::from_utf8_lossy(&bytes).into_owned()
     } else {
@@ -158,6 +170,71 @@ pub async fn diff(root: PathBuf, file: File, full: bool) -> Result<Preview, Stri
         .await
         .map_err(|e| e.to_string())?
 }
+// Deleted files have only a before version. All other previews use the after version.
+fn document(root: &Path, file: &File, image: Option<&str>) -> Result<String, String> {
+    let path = image.unwrap_or(&file.path);
+    let relative = Path::new(path);
+    if !relative
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return Err("Expected a path within the repository".into());
+    }
+    let extension = relative
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let mime = match (image, extension.as_str()) {
+        (None, "md" | "markdown" | "mdown" | "mkd") => None,
+        (Some(_), "png" | "webp" | "gif") => Some(extension.as_str()),
+        (Some(_), "jpg" | "jpeg") => Some("jpeg"),
+        (Some(_), "svg") => Some("svg+xml"),
+        _ => return Err("Unsupported Markdown preview file".into()),
+    };
+    let deleted = file.status == "D";
+    let (bytes, truncated) = if file.staged || deleted {
+        let revision = if file.staged && deleted { "HEAD" } else { "" };
+        run_bytes(
+            root,
+            &["cat-file", "blob", &format!("{revision}:./{path}")],
+            true,
+        )?
+    } else {
+        let root = root.canonicalize().map_err(|e| e.to_string())?;
+        let target = root
+            .join(relative)
+            .canonicalize()
+            .map_err(|e| e.to_string())?;
+        if !target.starts_with(&root) || !target.is_file() {
+            return Err("Expected a file within the repository".into());
+        }
+        let mut buf = vec![];
+        std::fs::File::open(target)
+            .and_then(|f| f.take(PREVIEW_LIMIT + 1).read_to_end(&mut buf))
+            .map_err(|e| e.to_string())?;
+        let truncated = buf.len() > PREVIEW_LIMIT as usize;
+        (buf, truncated)
+    };
+    if truncated {
+        return Err("File exceeds 512 KiB. Use Diff to review changed sections.".into());
+    }
+    if let Some(mime) = mime {
+        return Ok(format!(
+            "data:image/{mime};base64,{}",
+            STANDARD.encode(bytes)
+        ));
+    }
+    String::from_utf8(bytes).map_err(|_| "Markdown preview requires UTF-8 text.".into())
+}
+
+#[tauri::command]
+pub async fn markdown(root: PathBuf, file: File, image: Option<String>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || document(&root, &file, image.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn toggle(root: PathBuf, file: File) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -178,6 +255,54 @@ pub async fn toggle(root: PathBuf, file: File) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn markdown_uses_the_selected_git_version() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        run(root, &["init", "-q"], false).unwrap();
+        let mut file = File {
+            path: "notes [1].MD".into(),
+            original: None,
+            staged: false,
+            status: "U".into(),
+        };
+        let path = root.join(&file.path);
+        std::fs::write(&path, "# Original").unwrap();
+        assert_eq!(document(root, &file, None).unwrap(), "# Original");
+        run(root, &["add", "--", &file.path], false).unwrap();
+        run(
+            root,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                "Initial",
+            ],
+            false,
+        )
+        .unwrap();
+        std::fs::write(&path, "# Staged").unwrap();
+        run(root, &["add", "--", &file.path], false).unwrap();
+        std::fs::write(&path, "# Working").unwrap();
+        file.status = "M".into();
+        assert_eq!(document(root, &file, None).unwrap(), "# Working");
+        assert!(document(root, &file, Some("../image.png")).is_err());
+        file.staged = true;
+        assert_eq!(document(root, &file, None).unwrap(), "# Staged");
+        std::fs::remove_file(path).unwrap();
+        file.status = "D".into();
+        file.staged = false;
+        assert_eq!(document(root, &file, None).unwrap(), "# Staged");
+        run(root, &["add", "--", &file.path], false).unwrap();
+        file.staged = true;
+        assert_eq!(document(root, &file, None).unwrap(), "# Original");
+    }
+
     #[test]
     fn staged_and_working_tree() {
         let temp = tempfile::tempdir().unwrap();

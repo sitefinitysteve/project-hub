@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import {
   GitBranch,
@@ -15,6 +15,7 @@ import {
 } from '@lucide/vue'
 import { parseStatus, title, basename, type Change, type Project } from './model'
 import Patch from './Patch.vue'
+const Markdown = defineAsyncComponent(() => import('./Markdown.vue'))
 const props = defineProps<{ project: Project }>()
 const emit = defineEmits<{ error: [string] }>()
 const root = ref(''),
@@ -27,6 +28,12 @@ const root = ref(''),
 const modes = ['Unified', 'Split', 'Full File']
 const mode = ref(modes.find((m) => m === localStorage.getItem('view')) || 'Unified')
 const current = computed(() => files.value.find((f) => f.key === selected.value))
+const markdown = computed(() => /\.(md|markdown|mdown|mkd)$/i.test(current.value?.path ?? ''))
+const documentViews = ['Diff', 'Raw', 'Preview'] as const
+const view = ref<(typeof documentViews)[number]>('Diff')
+const reading = computed(() => markdown.value && view.value !== 'Diff')
+const source = ref<string>()
+const readError = ref('')
 const hidden = ref(new Set<boolean>())
 const groups = computed(() =>
   [true, false].map((staged) => ({
@@ -37,6 +44,11 @@ const groups = computed(() =>
 )
 type Preview = { text: string; truncated: boolean; compact: boolean }
 const patch = ref<Preview>()
+function clearPreview() {
+  patch.value = undefined
+  source.value = undefined
+  readError.value = ''
+}
 let seq = 0,
   timer: number
 async function refresh() {
@@ -52,10 +64,20 @@ async function refresh() {
     ready.value = true
     if (!current.value) {
       selected.value = groups.value.flatMap((g) => g.items)[0]?.key || ''
-      patch.value = undefined
+      clearPreview()
     }
     const file = current.value
-    if (file) {
+    if (file && reading.value) {
+      try {
+        const text = await invoke<string>('markdown', { root: dir, file })
+        if (n === seq) {
+          source.value = text
+          readError.value = ''
+        }
+      } catch (e) {
+        if (n === seq) readError.value = String(e)
+      }
+    } else if (file) {
       const next = await invoke<Preview>('diff', {
         root: dir,
         file,
@@ -71,7 +93,7 @@ async function refresh() {
 function choose(f: Change) {
   if (current.value?.key !== f.key) {
     selected.value = f.key
-    patch.value = undefined
+    clearPreview()
     void refresh()
   }
 }
@@ -83,7 +105,7 @@ async function toggle(file: Change) {
     await invoke('toggle', { root: root.value, file })
     if (selected.value === file.key) {
       selected.value = (file.staged ? '-' : '+') + file.path
-      patch.value = undefined
+      clearPreview()
       hidden.value.delete(!file.staged)
     }
   } catch (e) {
@@ -93,6 +115,11 @@ async function toggle(file: Change) {
     void refresh()
   }
 }
+watch(view, (next, previous) => {
+  if (next !== 'Diff' && previous !== 'Diff') return
+  clearPreview()
+  void refresh()
+})
 watch(mode, () => {
   localStorage.setItem('view', mode.value)
   patch.value = undefined
@@ -119,7 +146,7 @@ defineExpose({ refresh })
       >Changes</b
     ><span class="spacer" data-tauri-drag-region />
     <span class="branch muted ellipsis" :title="branch"><GitBranch /> {{ branch }}</span>
-    <div class="segments">
+    <div v-if="!reading" class="segments">
       <button
         v-for="(m, i) in modes"
         :key="m"
@@ -183,7 +210,19 @@ defineExpose({ refresh })
       <div class="file-heading">
         <span class="ellipsis" :title="current.path">{{ current.path }}</span><span
           class="spacer"
-        /><button
+        />
+        <div class="segments" v-if="markdown" aria-label="Markdown view">
+          <button
+            v-for="item in documentViews"
+            :key="item"
+            :class="{ selected: view === item }"
+            :aria-pressed="view === item"
+            @click="view = item"
+          >
+            {{ item }}
+          </button>
+        </div>
+        <button
           class="secondary"
           :disabled="busy || current.status === '!'"
           @click="toggle(current)"
@@ -191,7 +230,15 @@ defineExpose({ refresh })
           {{ current.staged ? 'Unstage' : 'Stage' }}
         </button>
       </div>
-      <Patch v-if="patch" :key="current.key + mode" :patch="patch" :mode="mode" />
+      <template v-if="reading">
+        <div v-if="current.status === 'D'" class="notice">Showing the version before deletion.</div>
+        <div class="empty" v-if="readError">{{ readError }}</div>
+        <div class="empty" v-else-if="source === undefined">Reading Markdown…</div>
+        <div class="empty" v-else-if="!source">Empty file</div>
+        <pre v-else-if="view === 'Raw'" class="markdown-raw" :key="current.key">{{ source }}</pre>
+        <Markdown v-else :key="current.key" :source="source" :root="root" :file="current" />
+      </template>
+      <Patch v-else-if="patch" :key="current.key + mode" :patch="patch" :mode="mode" />
     </div>
   </div>
   <footer>

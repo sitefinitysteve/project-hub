@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch, nextTick, defineAsyncComponent } from 'vue'
+import { computed, onMounted, reactive, ref, nextTick, defineAsyncComponent } from 'vue'
 import { getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
 import { Menu } from '@tauri-apps/api/menu'
@@ -18,20 +18,20 @@ import {
   GitBranch,
   Play,
   Square,
-  RotateCw,
+  Columns2,
   SquarePen,
-  Terminal,
   Download,
   Image,
   Trash2,
   Info,
   ExternalLink,
   X,
-  Eraser,
   TextCursorInput,
 } from '@lucide/vue'
 import { basename, title, type CommandSpec, type Project, type Manifest } from './model'
 import { sessions, Session } from './sessions'
+import { PaneLayout } from './panes'
+import CommandPane from './CommandPane.vue'
 import Editor from './Editor.vue'
 import logo from '../src-tauri/icons/128x128@2x.png'
 const Changes = defineAsyncComponent(() => import('./Changes.vue'))
@@ -60,7 +60,11 @@ const command = computed(() => project.value?.commands.find((c) => c.id === sele
 const session = computed(() => sessions.get(selected.value))
 const commands = computed(() => projects.value.flatMap((p) => p.commands))
 const running = computed(() => Array.from(sessions.values()).filter((s) => s.active))
-const consoleHost = ref<HTMLElement>()
+const layouts = reactive(new Map<string, PaneLayout>())
+const layout = computed(() => project.value && layouts.get(project.value.id))
+const choices = computed(
+  () => project.value?.commands.filter((c) => !layout.value?.has(c.id)) || [],
+)
 const editor = ref<{
   project: Project
   mode: 'edit' | 'rename' | 'import'
@@ -86,9 +90,17 @@ function report(e: unknown) {
   clearTimeout(timer)
   timer = window.setTimeout(() => (error.value = ''), 6500)
 }
-function select(p: Project, id?: string) {
-  selected.value = id || p.commands[0]?.id || p.id
+function select(p: Project, id?: string, beside = false) {
+  if (!layouts.has(p.id)) layouts.set(p.id, new PaneLayout())
+  const group = layouts.get(p.id)!
+  selected.value = id || group.active || p.commands[0]?.id || p.id
+  if (selected.value !== p.id) group.open(selected.value, beside)
   collapsed.delete(p.id)
+}
+function closePane(id: string) {
+  const group = layout.value!
+  group.close(id)
+  selected.value = group.active
 }
 function setup(p: Project) {
   void invoke<string | null>('icon', { path: p.path, custom: p.iconPath || null })
@@ -149,6 +161,7 @@ async function update(p: Project, patch: Partial<Project>) {
   if (patch.commands)
     for (const c of p.commands) {
       if (!patch.commands.includes(c)) {
+        if (!patch.commands.some((item) => item.id === c.id)) layouts.get(p.id)?.close(c.id)
         sessions.get(c.id)?.dispose()
         sessions.delete(c.id)
       }
@@ -188,8 +201,12 @@ async function remove(p: Project, c?: CommandSpec) {
     sessions.get(item.id)?.dispose()
     sessions.delete(item.id)
   }
+  layouts.delete(p.id)
   projects.value = next
-  if (!project.value) selected.value = next[0]?.commands[0]?.id || next[0]?.id || ''
+  if (!project.value) {
+    if (next.length) select(next[0])
+    else selected.value = ''
+  }
 }
 async function chooseIcon(p: Project) {
   const path = await open({
@@ -202,24 +219,35 @@ function popup(e: MouseEvent, p: Project, c?: CommandSpec) {
     project: p,
     command: c,
     x: Math.min(e.clientX, innerWidth - 260),
-    y: Math.min(e.clientY, innerHeight - (c ? 140 : 300)),
+    y: Math.min(e.clientY, innerHeight - (c ? 160 : 300)),
   }
 }
 function run(id = selected.value, restart = false) {
   const s = sessions.get(id)
   if (!s) return
-  selected.value = id
+  select(s.project, id)
   if (s.active) s.stop(restart)
   else void s.start()
 }
-watch(
-  [consoleHost, session],
-  ([el, s], [, old]) => {
-    old?.attach()
-    s?.attach(el)
-  },
-  { flush: 'post' },
-)
+function resizePanes(e: PointerEvent, index: number) {
+  const divider = e.currentTarget as HTMLElement
+  const panes = layout.value!.panes
+  const left = panes[index - 1],
+    right = panes[index]
+  const start = divider.previousElementSibling!.getBoundingClientRect().width
+  const total = start + divider.nextElementSibling!.getBoundingClientRect().width
+  const minimum = parseFloat(getComputedStyle(divider.previousElementSibling!).minWidth)
+  const weight = left.weight + right.weight
+  divider.setPointerCapture(e.pointerId)
+  divider.onpointermove = (event) => {
+    const width = Math.max(minimum, Math.min(total - minimum, start + event.clientX - e.clientX))
+    left.weight = (weight * width) / total
+    right.weight = weight - left.weight
+  }
+  divider.onlostpointercapture = () => {
+    divider.onpointermove = null
+  }
+}
 function resizeSidebar(e: PointerEvent) {
   const target = e.currentTarget as HTMLElement
   target.setPointerCapture(e.pointerId)
@@ -394,6 +422,13 @@ onMounted(async () => {
           </div>
           <template v-if="filter || !collapsed.has(p.id)">
             <button
+              class="row sub git"
+              :class="{ chosen: selected === p.id }"
+              @click="select(p, p.id)"
+            >
+              <GitBranch /> Changes
+            </button>
+            <button
               class="row sub mint"
               v-if="!p.commands.length"
               @click="editor = { project: p, mode: 'import' }"
@@ -404,10 +439,10 @@ onMounted(async () => {
               class="row sub"
               v-for="c in items"
               :key="c.id"
-              :class="{ chosen: selected === c.id }"
+              :class="{ chosen: selected === c.id, visiblePane: command && layout?.has(c.id) }"
               @contextmenu.prevent="popup($event, p, c)"
             >
-              <button :title="c.script" @click="select(p, c.id)">
+              <button :title="c.script" @click="select(p, c.id, $event.shiftKey)">
                 <i class="dot" :class="sessions.get(c.id)?.phase" /><span class="ellipsis">{{
                   c.name
                 }}</span>
@@ -424,13 +459,6 @@ onMounted(async () => {
                 >{{ mod }}{{ commands.indexOf(c) + 1 }}</small
               >
             </div>
-            <button
-              class="row sub git"
-              :class="{ chosen: selected === p.id }"
-              @click="select(p, p.id)"
-            >
-              <GitBranch /> Changes
-            </button>
           </template>
         </section>
         <div v-if="filter && !visible.length" class="empty">No matches</div>
@@ -443,65 +471,34 @@ onMounted(async () => {
     </aside>
     <div class="divider" @pointerdown="resizeSidebar"></div>
     <main>
-      <template v-if="project && command && session">
-        <header class="heading" data-tauri-drag-region>
-          <span class="muted ellipsis" :title="project.path">{{
-            title(project)
-          }}</span><ChevronRight /><b class="ellipsis" :title="command.name">{{ command.name }}</b>
-          <div class="spacer" data-tauri-drag-region />
-          <button
-            class="secondary"
-            :disabled="session.active"
-            :title="session.active ? 'Stop the command before editing' : 'Edit command'"
-            @click="editor = { project, mode: 'edit', command }"
-          >
-            <SquarePen />Edit
-          </button>
-          <button
-            class="secondary"
-            @click="run(command.id, true)"
-            :disabled="session.phase === 'Stopping'"
-          >
-            <RotateCw />Restart
-          </button>
-          <button
-            class="primary run"
-            :class="{ stop: session.active }"
-            :disabled="session.phase === 'Stopping'"
-            @click="run()"
-          >
-            <component :is="session.active ? Square : Play" />{{ session.active ? 'Stop' : 'Run' }}
-          </button>
-        </header>
-        <div class="scriptbar">
-          <ChevronRight /><code class="ellipsis" :title="command.script">{{ command.script }}</code
-          ><span class="spacer" /><button
-            v-if="session.term"
-            title="Clear scrollback"
-            @click="session.term.clear()"
-          >
-            <Eraser />
-          </button>
-        </div>
-        <div
-          class="console"
-          ref="consoleHost"
-          v-show="session.term"
-          @click="session.term?.focus()"
-        ></div>
-        <div v-if="!session.term" class="empty">
-          <Terminal />
-          <h2>Ready to run</h2>
-          Press {{ mod }}R to start {{ command.name }}
-        </div>
-        <footer>
-          <i class="dot" :class="session.phase" />{{ session.phase
-          }}<small class="ellipsis">{{ session.reason }}</small
-          ><span class="spacer" /><small class="ellipsis" :title="project.path">{{
-            command.directory || project.path
-          }}</small>
-        </footer>
-      </template>
+      <div
+        class="panes"
+        v-if="project && command && layout"
+        :class="{ split: layout.panes.length > 1 }"
+      >
+        <template v-for="(pane, index) in layout.panes" :key="pane.id">
+          <div
+            v-if="index"
+            class="divider"
+            title="Drag to resize · Double-click for equal widths"
+            @pointerdown="resizePanes($event, index)"
+            @dblclick="layout.balance()"
+          />
+          <CommandPane
+            :id="pane.id"
+            :active="selected === pane.id"
+            :style="{ flexGrow: pane.weight }"
+            :split="layout.panes.length > 1"
+            :mod="mod"
+            :choices="choices"
+            @focus="select(project, pane.id)"
+            @run="run(pane.id, $event)"
+            @edit="editor = { project, mode: 'edit', command: $event }"
+            @split="select(project, $event, true)"
+            @close="closePane(pane.id)"
+          />
+        </template>
+      </div>
       <Changes
         v-else-if="project"
         :key="project.id"
@@ -525,6 +522,12 @@ onMounted(async () => {
       @click="menu = undefined"
     >
       <template v-if="menu.command">
+        <button
+          v-if="command && project === menu.project && !layout?.has(menu.command.id)"
+          @click="select(menu.project, menu.command.id, true)"
+        >
+          <Columns2 />Open Beside
+        </button>
         <button @click="run(menu.command.id)">
           {{ sessions.get(menu.command.id)?.active ? 'Stop' : 'Run' }}
         </button>

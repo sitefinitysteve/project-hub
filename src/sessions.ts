@@ -50,7 +50,6 @@ export class Session {
     this.observer = markRaw(new ResizeObserver(() => this.fit?.fit()))
     this.observer.observe(host)
     this.fit?.fit()
-    this.term.focus()
   }
   dispose() {
     clearTimeout(this.watch)

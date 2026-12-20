@@ -27,6 +27,7 @@ fn main() {
             show_folder,
             git::status,
             git::diff,
+            git::markdown,
             git::toggle,
             terminal::start,
             terminal::input,

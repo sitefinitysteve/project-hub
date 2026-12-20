@@ -21,7 +21,7 @@
   <a href="LICENSE">MIT license</a>
 </p>
 
-![Project Hub running a Bun test watcher and dev server, with saved commands grouped under three projects](docs/images/terminal.png)
+![Project Hub showing a running dev server and Bun test watcher side by side, with Changes first in each project](docs/images/terminal.png)
 
 Keep your API, queue worker, and frontend running while you check a failing test or stage a fix. Each command gets its own interactive terminal. Click back to it and your output is still there.
 
@@ -42,7 +42,10 @@ Install Git and the tools your commands use on the same operating system as Proj
 1. **Add a folder.** Drop it into the window or click **Add Project**. Project Hub looks for a favicon or app icon in the folder.
 2. **Pick your scripts.** Choose which scripts to import from `package.json` or `composer.json`. Use the **+** beside the project to save any other shell command.
 3. **Click Run.** Start as many commands as you need. Click inside a terminal to type, paste, or answer a prompt.
-4. **Open Changes.** Select a file to see its diff while your commands keep running.
+4. **Watch two commands side by side.** Click **Split** and choose another command in the project, or Shift-click it in the sidebar. Start it with **Run** if it's stopped.
+5. **Open Changes.** Click **Changes** directly under the project name. Select a file to see its diff while your commands keep running.
+
+Drag the divider to resize terminals, or double-click it to give them equal space. Click a pane to direct keyboard shortcuts to it. **×** closes the pane and leaves the command running. Use **Stop** to end the process.
 
 For example, here’s how you might set up a Laravel project with a separate frontend. Leave **Working directory** blank to run a command in the project root.
 
@@ -94,7 +97,24 @@ Stop a command and click **Edit** to change its settings.
 
 **Stage** and **Unstage** update the Git index for a whole file and preserve your working tree edits. Use your usual Git tools to commit or resolve conflicts.
 
-The active view refreshes every three seconds. It covers the entire repository, even if you opened a subfolder. Previews are limited to 512 KiB. Larger files fall back to changed sections. Binary files show Git’s summary.
+The active view refreshes every three seconds. It covers the entire repository, even if you opened a subfolder. Previews are limited to 512 KiB. For larger files, use **Diff** to see changed sections. Binary files show Git’s summary.
+
+### Review Markdown
+
+Select a Markdown file and switch between **Diff**, **Raw**, and **Preview**. Choose the file under **Staged** to read exactly what you’re committing, or under **Changes** to read the working copy. For a deleted file, you can still read the version before deletion.
+
+<table>
+  <tr>
+    <td width="50%"><strong>Raw</strong><br>Read the complete Markdown source.</td>
+    <td width="50%"><strong>Preview</strong><br>Check the rendered headings, code, and tables.</td>
+  </tr>
+  <tr>
+    <td><a href="docs/images/raw.png"><img src="docs/images/raw.png" alt="Raw Markdown source for the Storefront README"></a></td>
+    <td><a href="docs/images/markdown.png"><img src="docs/images/markdown.png" alt="Rendered Storefront README with setup commands and a shipping rates table"></a></td>
+  </tr>
+</table>
+
+Preview loads up to 16 local images from the repository, each up to 512 KiB. Remote images stay offline.
 
 ## Keyboard shortcuts
 
