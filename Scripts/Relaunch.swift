@@ -3,7 +3,7 @@ import AppKit
 // Only ask this checkout's running app to quit. Respect its normal quit dialog.
 let bundle = URL(filePath: CommandLine.arguments[1]).resolvingSymlinksInPath()
 let instances = NSRunningApplication.runningApplications(
-  withBundleIdentifier: "local.projecthub.mac")
+  withBundleIdentifier: "com.sitefinitysteve.projecthub")
 for instance in instances where instance.bundleURL?.resolvingSymlinksInPath().path == bundle.path {
   print("Waiting for Project Hub to quit…")
   let deadline = Date.now.addingTimeInterval(30)

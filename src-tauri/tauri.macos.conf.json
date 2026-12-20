@@ -1,0 +1,18 @@
+{
+  "app": {
+    "windows": [
+      {
+        "title": "Project Hub",
+        "width": 1210,
+        "height": 790,
+        "minWidth": 860,
+        "minHeight": 510,
+        "theme": "Dark",
+        "backgroundColor": "#121417",
+        "dragDropEnabled": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      }
+    ]
+  }
+}

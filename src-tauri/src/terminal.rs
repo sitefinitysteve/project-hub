@@ -1,0 +1,308 @@
+use crate::workspace::Command;
+use base64::{engine::general_purpose::STANDARD, Engine};
+use globset::{GlobBuilder, GlobSetBuilder};
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
+use serde::Serialize;
+use std::{
+    collections::HashMap,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    thread,
+    time::Duration,
+};
+use tauri::{ipc::Channel, State};
+
+struct Session {
+    master: Box<dyn MasterPty + Send>,
+    input: std::sync::mpsc::SyncSender<String>,
+    pid: u32,
+    _watch: Option<RecommendedWatcher>,
+}
+#[derive(Clone, Default)]
+pub struct Sessions(Arc<Mutex<HashMap<String, Session>>>);
+#[derive(Clone, Serialize)]
+#[serde(tag = "event", content = "data", rename_all = "camelCase")]
+pub enum Event {
+    Output(String),
+    Exit(u32),
+    Changed,
+    Warning(String),
+}
+
+fn watch(
+    dir: &Path,
+    patterns: &[String],
+    channel: Channel<Event>,
+) -> Result<RecommendedWatcher, String> {
+    let root = dir.canonicalize().map_err(|e| e.to_string())?;
+    let mut builder = GlobSetBuilder::new();
+    for pattern in patterns {
+        builder.add(
+            GlobBuilder::new(pattern)
+                .literal_separator(true)
+                .build()
+                .map_err(|e| e.to_string())?,
+        );
+    }
+    let matcher = builder.build().map_err(|e| e.to_string())?;
+    let base = root.clone();
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        if let Ok(event) = event {
+            if !event.kind.is_access()
+                && event
+                    .paths
+                    .iter()
+                    .filter_map(|p| p.strip_prefix(&base).ok())
+                    .any(|p| !p.starts_with(".git") && matcher.is_match(p))
+            {
+                let _ = channel.send(Event::Changed);
+            }
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    watcher
+        .watch(&root, RecursiveMode::Recursive)
+        .map_err(|e| e.to_string())?;
+    Ok(watcher)
+}
+fn size(cols: u16, rows: u16) -> PtySize {
+    PtySize {
+        rows: rows.max(2),
+        cols: cols.max(2),
+        pixel_width: 0,
+        pixel_height: 0,
+    }
+}
+fn shell(dir: &Path, script: &str) -> CommandBuilder {
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut c = CommandBuilder::new("powershell.exe");
+        c.args(["-NoLogo", "-Command", script]);
+        c
+    };
+    #[cfg(unix)]
+    let mut cmd = {
+        let mut c = CommandBuilder::new("/bin/zsh");
+        let path = dir.to_string_lossy().replace('\'', "'\"'\"'");
+        c.args([
+            "-lic",
+            &format!("unsetopt monitor\nbuiltin cd -- '{path}' || exit 1\n{script}"),
+        ]);
+        c
+    };
+    cmd.cwd(dir);
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    cmd
+}
+
+#[tauri::command]
+pub async fn start(
+    sessions: State<'_, Sessions>,
+    folder: PathBuf,
+    command: Command,
+    cols: u16,
+    rows: u16,
+    channel: Channel<Event>,
+) -> Result<(), String> {
+    let sessions = sessions.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        spawn(sessions, folder, command, cols, rows, channel)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn spawn(
+    sessions: Sessions,
+    folder: PathBuf,
+    command: Command,
+    cols: u16,
+    rows: u16,
+    channel: Channel<Event>,
+) -> Result<(), String> {
+    let id = command.id;
+    let dir = if let Some(suffix) = command.directory.strip_prefix("~/") {
+        std::env::home_dir()
+            .ok_or("Home directory unavailable")?
+            .join(suffix)
+    } else {
+        folder.join(&command.directory)
+    };
+    if !dir.is_dir() {
+        return Err(format!("Working directory unavailable: {}", dir.display()));
+    }
+    let watcher = if command.patterns.is_empty() {
+        None
+    } else {
+        watch(&dir, &command.patterns, channel.clone())
+            .map_err(|e| channel.send(Event::Warning(format!("Could not watch files: {e}"))))
+            .ok()
+    };
+    let pair = native_pty_system()
+        .openpty(size(cols, rows))
+        .map_err(|e| e.to_string())?;
+    let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
+    let input = pair.master.take_writer().map_err(|e| e.to_string())?;
+    let mut map = sessions.0.lock().unwrap();
+    if map.contains_key(&id) {
+        return Err("Command is already running".into());
+    }
+    let mut child = pair
+        .slave
+        .spawn_command(shell(&dir, &command.script))
+        .map_err(|e| e.to_string())?;
+    drop(pair.slave);
+    let pid = child.process_id().ok_or("No process ID")?;
+    // Keep large pastes and a blocked PTY off the UI and session registry locks.
+    let (send, receive) = std::sync::mpsc::sync_channel::<String>(512);
+    thread::spawn(move || {
+        let mut writer = input;
+        for data in receive {
+            if writer.write_all(data.as_bytes()).is_err() {
+                break;
+            }
+        }
+    });
+    map.insert(
+        id.clone(),
+        Session {
+            master: pair.master,
+            input: send,
+            pid,
+            _watch: watcher,
+        },
+    );
+    drop(map);
+    let output = channel.clone();
+    let (done, drained) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let mut buf = [0; 16384];
+        while let Ok(n) = reader.read(&mut buf) {
+            if n == 0
+                || output
+                    .send(Event::Output(STANDARD.encode(&buf[..n])))
+                    .is_err()
+            {
+                break;
+            }
+        }
+        let _ = done.send(());
+    });
+    thread::spawn(move || {
+        let code = child.wait().map(|s| s.exit_code()).unwrap_or(1);
+        let session = sessions.0.lock().unwrap().remove(&id);
+        drop(session);
+        let _ = drained.recv_timeout(Duration::from_millis(400));
+        let _ = channel.send(Event::Exit(code));
+    });
+    Ok(())
+}
+#[tauri::command]
+pub fn input(sessions: State<Sessions>, id: String, data: String) -> Result<(), String> {
+    if let Some(s) = sessions.0.lock().unwrap().get_mut(&id) {
+        s.input
+            .try_send(data)
+            .map_err(|_| "Terminal input is busy".to_string())?;
+    }
+    Ok(())
+}
+#[tauri::command]
+pub fn resize(sessions: State<Sessions>, id: String, cols: u16, rows: u16) {
+    if let Some(s) = sessions.0.lock().unwrap().get(&id) {
+        let _ = s.master.resize(size(cols, rows));
+    }
+}
+#[cfg(unix)]
+fn signal(pid: u32, step: usize) {
+    let pid = pid as i32;
+    // Only signal the group created by this PTY.
+    unsafe {
+        if pid > 1 && libc::getpgid(pid) == pid {
+            libc::kill(-pid, [libc::SIGINT, libc::SIGTERM, libc::SIGKILL][step]);
+        }
+    }
+}
+#[cfg(windows)]
+fn signal(pid: u32, _: usize) {
+    use std::os::windows::process::CommandExt;
+    let _ = std::process::Command::new("taskkill.exe")
+        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .creation_flags(0x08000000)
+        .output();
+}
+#[tauri::command]
+pub fn stop(sessions: State<'_, Sessions>, id: String) {
+    let sessions = sessions.inner().clone();
+    let pid = sessions.0.lock().unwrap().get(&id).map(|s| s.pid);
+    if let Some(pid) = pid {
+        thread::spawn(move || {
+            for step in 0..3 {
+                if !sessions
+                    .0
+                    .lock()
+                    .unwrap()
+                    .get(&id)
+                    .is_some_and(|s| s.pid == pid)
+                {
+                    break;
+                }
+                signal(pid, step);
+                if cfg!(windows) {
+                    break;
+                }
+                thread::sleep(Duration::from_secs(1));
+            }
+        });
+    }
+}
+impl Sessions {
+    pub fn shutdown(&self) {
+        for s in self.0.lock().unwrap().values() {
+            signal(s.pid, 2)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn interactive_pty() {
+        let dir = tempfile::tempdir().unwrap();
+        let pair = native_pty_system().openpty(size(90, 20)).unwrap();
+        let mut output = pair.master.try_clone_reader().unwrap();
+        let mut input = pair.master.take_writer().unwrap();
+        let script = if cfg!(windows) {
+            "$line=Read-Host; Write-Output \"echoed-$line\""
+        } else {
+            "read line; echo echoed-$line"
+        };
+        let mut child = pair.slave.spawn_command(shell(dir.path(), script)).unwrap();
+        drop(pair.slave);
+        let (tx, rx) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let mut data = vec![];
+            let mut chunk = [0; 1024];
+            while let Ok(n) = output.read(&mut chunk) {
+                if n == 0 {
+                    break;
+                }
+                data.extend_from_slice(&chunk[..n]);
+                if String::from_utf8_lossy(&data).contains("echoed-hello") {
+                    let _ = tx.send(());
+                    break;
+                }
+            }
+        });
+        input.write_all(b"hello\r").unwrap();
+        let result = rx.recv_timeout(Duration::from_secs(10));
+        if result.is_err() {
+            let _ = child.kill();
+        }
+        let _ = child.wait();
+        result.unwrap();
+    }
+}
