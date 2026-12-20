@@ -173,6 +173,9 @@ it.each(['vendor', 'node_modules'] as const)(
     clickTarget()
     const prompt = screen.getByLabelText('Confirm cleanup')
     expect(prompt.querySelector('.path')?.textContent).toBe(target)
+    expect(prompt.textContent).toContain(`Are you sure you want to delete ${name}?`)
+    expect(prompt.textContent).toContain(`multiple ${name} folders`)
+    expect(prompt.textContent).not.toContain('different package versions')
     expect(invoke).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(invoke).not.toHaveBeenCalled()
@@ -223,4 +226,29 @@ it('requires fresh confirmation for a same-size replacement and hides Clear for 
   expect(screen.queryByLabelText('Confirm cleanup')).toBeNull()
   rerender(<BuildStorage {...props} usage={{ ...data, partial: true }} />)
   expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull()
+})
+
+it('explains install risks and defaults to Cancel while protected folders stay locked', () => {
+  const folder = {
+    kind: 'composer' as const,
+    path: '/app/vendor',
+    bytes: 4000,
+    blocked: null,
+    revision: 'first',
+    missingLockfile: true,
+    hasLinks: true,
+  }
+  const { rerender } = render(<BuildStorage {...props} usage={{ ...usage, folders: [folder] }} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+  const cancel = screen.getByRole('button', {
+    name: 'Cancel',
+    description: /vendor.*composer.lock.*different package versions.*symbolic links.*local edits/,
+  })
+  expect(document.activeElement).toBe(cancel)
+  fireEvent.click(cancel)
+  const blocked = 'Protected location. Clearing it could affect other projects or system tools.'
+  rerender(<BuildStorage {...props} usage={{ ...usage, folders: [{ ...folder, blocked }] }} />)
+  expect(screen.getByText(blocked)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull()
+  expect(invoke).not.toHaveBeenCalled()
 })

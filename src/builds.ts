@@ -10,6 +10,8 @@ export interface BuildOutput {
   blocked: string | null
 }
 export interface LocalFolder {
+  missingLockfile?: boolean
+  hasLinks?: boolean
   revision: string
   path: string
   kind: 'node' | 'composer' | 'python' | 'next'

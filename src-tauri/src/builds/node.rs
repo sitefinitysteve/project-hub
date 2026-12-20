@@ -10,7 +10,11 @@ fn installed(path: &Path, parent: &Path) -> bool {
     ]
     .iter()
     .any(|name| regular(&path.join(name)));
-    let lock = [
+    marker || has_lockfile(parent)
+}
+
+pub(super) fn has_lockfile(parent: &Path) -> bool {
+    [
         "package-lock.json",
         "npm-shrinkwrap.json",
         "yarn.lock",
@@ -19,8 +23,7 @@ fn installed(path: &Path, parent: &Path) -> bool {
         "bun.lockb",
     ]
     .iter()
-    .any(|name| regular(&parent.join(name)));
-    marker || lock
+    .any(|name| regular(&parent.join(name)))
 }
 
 pub(super) fn check_install(path: &Path, parent: &Path) -> Result<(), &'static str> {

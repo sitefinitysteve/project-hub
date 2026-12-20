@@ -51,6 +51,12 @@ fn mixed(selected: &str) {
         scan.folders.iter().filter(|f| f.blocked.is_none()).count(),
         4
     );
+    assert!(scan.folders.iter().all(|f| !f.missing_lockfile));
+    #[cfg(unix)]
+    assert!(scan
+        .folders
+        .iter()
+        .all(|f| f.has_links == (f.path == target)));
     for wrong in [
         &root,
         &other.join(selected),
@@ -372,4 +378,31 @@ fn cached_display_cannot_authorize_a_changed_install() {
     .unwrap();
     assert!(!vendor.exists());
     assert!(root.join("composer.json").is_file());
+}
+
+#[test]
+fn losing_the_lockfile_requires_a_new_confirmation() {
+    let (_temp, root, vendor) = composer();
+    let projects = project_outputs(std::iter::once(("app".into(), root.clone())));
+    let lock = root.join("composer.lock");
+    fs::write(&lock, "{}").unwrap();
+    let shown = size::project_size(&root, &projects, || false)
+        .folders
+        .remove(0);
+    assert!(!shown.missing_lockfile);
+    fs::remove_file(lock).unwrap();
+    let current = size::project_size(&root, &projects, || false)
+        .folders
+        .remove(0);
+    assert!(current.missing_lockfile);
+    assert!(current.blocked.is_none());
+    assert!(clean(
+        &root,
+        &vendor,
+        &projects,
+        &shown.revision.to_string(),
+        shown.bytes
+    )
+    .is_err());
+    assert!(vendor.join("demo/pkg/script").is_file());
 }

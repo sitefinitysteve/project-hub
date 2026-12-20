@@ -141,9 +141,11 @@ pub(super) fn check(
         })
         || dunce::canonicalize(path).ok().as_deref() != Some(path)
         || !fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && !linked(&m))
-        || protected(root, path)
     {
-        return Err("Only local dependency folders can be cleaned.");
+        return Err("Couldn’t verify that this folder is inside the project.");
+    }
+    if protected(root, path) {
+        return Err("Protected location. Clearing it could affect other projects or system tools.");
     }
     if projects.values().any(|project| {
         project.root.starts_with(path)

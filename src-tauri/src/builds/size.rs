@@ -1,4 +1,4 @@
-use super::{linked, packages, removal, ProjectStorage};
+use super::{linked, node, packages, removal, ProjectStorage};
 use serde::Serialize;
 #[cfg(unix)]
 use std::collections::HashSet;
@@ -42,7 +42,10 @@ pub(super) enum Kind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Folder {
+    pub missing_lockfile: bool,
+    pub has_links: bool,
     pub path: PathBuf,
     pub kind: Kind,
     pub bytes: u64,
@@ -263,12 +266,21 @@ fn scan_project(
                 } else {
                     Some("Size only")
                 };
+                let parent = entry.path().parent().expect("non-root directory");
+                let missing_lockfile = match kind {
+                    Kind::Composer => !packages::regular(&parent.join("composer.lock")),
+                    Kind::Node => !node::has_lockfile(parent),
+                    _ => false,
+                };
                 scan.folders.push(Folder {
+                    missing_lockfile,
+                    has_links: false,
                     path: entry.path().to_owned(),
                     kind,
                     blocked,
                     bytes: 0,
-                    revision: 0,
+                    // A missing lockfile changes the warning the user must see.
+                    revision: u64::from(missing_lockfile),
                 });
                 folder_depth = Some(depth);
                 folder_files = FileSizes::default();
@@ -301,6 +313,7 @@ fn scan_project(
         let metadata = entry.metadata();
         if let (Some(f), Ok(meta), Some(start)) = (folder.as_deref_mut(), &metadata, folder_depth) {
             if f.blocked.is_none() {
+                f.has_links |= meta.is_symlink();
                 let inventory = plan
                     .as_mut()
                     .filter(|(path, _)| *path == f.path)

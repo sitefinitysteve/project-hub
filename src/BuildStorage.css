@@ -180,10 +180,35 @@
   display: grid;
   gap: 8px;
   flex: none;
+  max-height: calc(100vh - 168px);
+  overflow: auto;
   padding: 14px 20px 16px;
   border-top: 1px solid var(--edge);
   background: #ff8e8108;
   line-height: 1.45;
+}
+.storage .cleanup-confirm > strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.storage .cleanup-confirm > strong svg {
+  color: #ffae9c;
+  flex: none;
+}
+.storage .cleanup-confirm > strong span:last-child {
+  white-space: nowrap;
+}
+.storage #cleanup-consequences {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+}
+.storage #cleanup-consequences p {
+  margin: 0;
+}
+.storage .cleanup-confirm .caution {
+  color: #ffca8a;
 }
 .storage .cleanup-confirm .path {
   margin: 0;

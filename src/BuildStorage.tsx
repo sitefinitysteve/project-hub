@@ -6,6 +6,7 @@ import {
   HardDrive,
   FolderOpen,
   Trash2,
+  TriangleAlert,
   RefreshCw,
   LockKeyhole,
   Package,
@@ -80,6 +81,8 @@ export default function BuildStorage({
   const hasPackages = usage.folders.some(canClear)
   const busy = active || cleaning || refreshing
   const folder = selection?.folder
+  const duplicateName =
+    folder && usage.folders.some((item) => item.kind === folder.kind && item.path !== folder.path)
   const changed =
     !!selection &&
     (folder
@@ -88,6 +91,8 @@ export default function BuildStorage({
             item.path === folder.path &&
             item.kind === folder.kind &&
             item.revision === folder.revision &&
+            item.missingLockfile === folder.missingLockfile &&
+            item.hasLinks === folder.hasLinks &&
             item.bytes === folder.bytes &&
             canClear(item),
         )
@@ -257,7 +262,7 @@ export default function BuildStorage({
             </div>
           </section>
         ))}
-        {(hasPackages || paths.length > 0) && (
+        {!selection && (hasPackages || paths.length > 0) && (
           <small>Cleanup only affects the folders you confirm. Shared caches stay intact.</small>
         )}
       </div>
@@ -272,20 +277,49 @@ export default function BuildStorage({
       {selection ? (
         <section className="cleanup-confirm" aria-label="Confirm cleanup">
           <strong>
-            {folder ? 'Clear ' + basename(folder.path) : 'Clean up Rust builds'} · {selection.size}?
-          </strong>
-          <div className="mono path">{selection.paths.join('\n')}</div>
-          <small>
+            <TriangleAlert aria-hidden="true" />
             {folder
-              ? 'Permanently removes this folder and any local edits inside it. Stop external installs first. Your project manifest and lockfile stay in place.'
-              : 'Permanently removes these build folders, including binaries and installers. Stop external builds first.'}
-          </small>
+              ? `Are you sure you want to delete ${basename(folder.path)}?`
+              : 'Are you sure you want to delete these Rust builds?'}
+            <span className="spacer" />
+            <span>{selection.size}</span>
+          </strong>
+          <div id="cleanup-paths" className="mono path">
+            {selection.paths.join('\n')}
+          </div>
+          <div id="cleanup-consequences">
+            {duplicateName && (
+              <p className="caution">
+                This project has multiple {basename(folder.path)} folders. Check the path above.
+              </p>
+            )}
+            {folder?.missingLockfile && (
+              <p className="caution">
+                No {folder.kind === 'composer' ? 'composer.lock' : 'lockfile'} found beside this
+                folder. Reinstalling may give you different package versions.
+              </p>
+            )}
+            {folder?.hasLinks && (
+              <p>
+                This folder contains symbolic links. Clearing it removes the links and leaves their
+                external targets intact.
+              </p>
+            )}
+            <p>
+              {folder
+                ? 'Any local edits inside this folder will be lost. Stop external installs first. You’ll need to reinstall dependencies.'
+                : 'This permanently removes the listed build folders, including binaries and installers. Stop external builds first.'}
+            </p>
+          </div>
           {changed && !cleaning && (
-            <small role="alert">The folders changed. Cancel and review the updated sizes.</small>
+            <small role="alert">
+              The folders changed. Cancel and review the updated paths and warnings.
+            </small>
           )}
           <div className="actions">
             <span className="spacer" />
             <button
+              aria-describedby="cleanup-paths cleanup-consequences"
               ref={cancelButton}
               disabled={cleaning}
               onClick={() => setSelection(undefined)}
@@ -293,7 +327,12 @@ export default function BuildStorage({
             >
               Cancel
             </button>
-            <button disabled={busy || changed} onClick={clean} className="danger">
+            <button
+              aria-describedby="cleanup-paths cleanup-consequences"
+              disabled={busy || changed}
+              onClick={clean}
+              className="danger"
+            >
               <Trash2 />
               {cleaning ? 'Clearing…' : 'Delete Permanently'}
             </button>
