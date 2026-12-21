@@ -406,7 +406,7 @@ export default observer(function Editor(props: {
                 ? 'Reading scripts…'
                 : catalog.length
                   ? 'No matching scripts'
-                  : 'No scripts found in T3 Code, package.json or composer.json.'}
+                  : 'No scripts found in T3 Code, VS Code tasks, package.json or composer.json.'}
             </div>
           ) : null}
           {visible.map(({ m, rows }) => (
@@ -444,6 +444,11 @@ export default observer(function Editor(props: {
                     <small title={r.body} className="mono ellipsis">
                       {r.body}
                     </small>
+                    {r.command.directory !== m.directory && (
+                      <small className="ellipsis" title={r.command.directory}>
+                        Working directory · {r.command.directory}
+                      </small>
+                    )}
                   </div>
                   <span className="spacer" />
                   {r.saved ? (

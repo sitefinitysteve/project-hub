@@ -1,8 +1,9 @@
+use super::Script;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 use std::{path::Path, time::Duration};
 
-pub(super) fn scripts(home: &Path, root: &Path) -> Option<Vec<(String, String)>> {
+pub(super) fn scripts(home: &Path, root: &Path) -> Option<Vec<Script>> {
     let data = home.join("userdata");
     // The old database can remain after migration. Never mix in its stale commands.
     let path = ["statev2.sqlite", "state.sqlite"]
@@ -40,7 +41,7 @@ pub(super) fn scripts(home: &Path, root: &Path) -> Option<Vec<(String, String)>>
             continue;
         };
         if !name.trim().is_empty() && !command.trim().is_empty() && !command.contains('\0') {
-            scripts.push((name.trim().to_owned(), command.to_owned()));
+            scripts.push(Script(name.trim().to_owned(), command.to_owned(), None));
         }
     }
     (!scripts.is_empty()).then_some(scripts)
@@ -85,8 +86,8 @@ mod tests {
             (root.to_str(), root.join("other").to_str())).unwrap();
         drop(db);
         let expected = vec![
-            ("Build & Run".into(), body.into()),
-            ("Build & Run".into(), "npm test".into()),
+            Script("Build & Run".into(), body.into(), None),
+            Script("Build & Run".into(), "npm test".into(), None),
         ];
         assert_eq!(scripts(home.path(), &root).unwrap(), expected);
         assert!(scripts(home.path(), home.path()).is_none());

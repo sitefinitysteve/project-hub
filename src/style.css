@@ -744,6 +744,9 @@ textarea {
 .imports .script:hover {
   background: #ffffff06;
 }
+.imports .script input {
+  flex: none;
+}
 .imports .script small {
   margin-top: 4px;
 }

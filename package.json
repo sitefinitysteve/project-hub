@@ -1,7 +1,7 @@
 {
   "name": "project-hub",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A desktop app for running project commands and reviewing Git changes on macOS and Windows.",
   "author": {
     "name": "Steve McNiven-Scott",

@@ -27,7 +27,7 @@ Working across multiple repos often means hunting through unnamed terminal tabs 
 
 ![Project Hub showing the Storefront Vite dev server and Bun test watcher running side by side, with Orders API and other projects in the sidebar](docs/images/terminal.png)
 
-- **Save commands by project.** Import scripts from `package.json`, `composer.json`, or T3 Code, or save any shell command. Leave servers running in one repo while you switch to another.
+- **Save commands by project.** Import scripts from `package.json`, `composer.json`, VS Code tasks, or T3 Code, or save any shell command. Leave servers running in one repo while you switch to another.
 - **Inspect logs side by side.** Open commands in split panes, type into interactive prompts, and close a pane while its process keeps running.
 - **Automate startup and restarts.** Wait for an HTTP health check or log line before starting dependent commands, and restart a process automatically when matching source files change.
 
@@ -55,7 +55,7 @@ To check manually, open **Project Hub → Check for Updates…** on macOS or **S
 ## Quick start
 
 1. **Add a project folder.** Drop a folder onto the window or click **Add Project**. Project Hub looks for a favicon or app icon automatically, and you can swap it anytime with **… → Choose Icon…** (or revert with **… → Use Automatic Icon**).
-2. **Import scripts or save a command.** When you add a folder, Project Hub scans T3 Code, `package.json`, and `composer.json` so you can pick the scripts you want. Every imported command starts stopped. To save any other shell command, choose **… → Add Command…**.
+2. **Import scripts or save a command.** When you add a folder, Project Hub scans T3 Code, VS Code tasks, `package.json`, and `composer.json` so you can pick the scripts you want. Every imported command starts stopped. To save any other shell command, choose **… → Add Command…**.
 3. **Start, restart, and stop from the sidebar.** Hover a command to click **Run**, **Restart**, or **Stop**, or right-click it for all command actions. Click inside a running terminal to type, paste, or answer interactive prompts.
 4. **Watch two commands side by side.** Right-click a second command in the same project and choose **Open Beside**, or Shift-click it. Drag the divider to resize panes, double-click it for equal widths, and right-click a command to choose **Close Pane** to hide its terminal while the process keeps running.
 5. **Switch projects freely.** Jump to another repo's logs or open **Changes** while your servers stay active. Click back later and your scrollback is still right where you left it.
@@ -114,11 +114,13 @@ Each command runs inside a real pseudo-terminal powered by [xterm.js](https://xt
 Each terminal keeps up to 4,000 lines of scrollback in memory. Starting a fresh run replaces the previous terminal output. Visible terminals use WebGL by default and fall back to standard rendering when WebGL is unavailable. If you notice blank panes or garbled text, turn off **Settings → Hardware Acceleration**. That setting applies immediately on the current machine without restarting commands or clearing output.
 
 <details>
-<summary><strong>Script discovery details (package.json, composer.json, and T3 Code)</strong></summary>
+<summary><strong>Script discovery details (package.json, composer.json, VS Code tasks, and T3 Code)</strong></summary>
 
 Choose **… → Import Scripts…** at any time to rescan a project. Project Hub checks the project root, direct subfolders, and directories under `apps/*`, `packages/*`, and `services/*`. It detects `npm`, `bun`, `pnpm`, or `yarn` from `packageManager` declarations and lockfiles, and you can override the runner in the import dialog before saving.
 
 Imported package scripts invoke the package manager by script name (such as `bun run dev` or `composer test`). When you edit the script body inside `package.json` or `composer.json`, the next run picks up your changes automatically.
+
+**VS Code tasks** appear under their source file. Project Hub checks `.vscode/tasks.json`, `.vscode/.tasks.json`, and `.tasks.json` in each scanned folder. It copies standalone shell, process, and npm tasks using the current platform’s overrides, string arguments, and working directory. It resolves `${workspaceFolder}` to the folder containing `.vscode`. Tasks that need other variables, prerequisites, custom shells, environment overrides, or extension-specific runners are skipped. Automatic triggers are ignored.
 
 The **T3 Code** group reads commands saved in the local T3 Code panel for the same project folder by opening `~/.t3/userdata` (or `T3CODE_HOME/userdata`) in read-only mode. Project Hub copies the command name and script text once, so later edits in T3 Code stay separate. Importing or editing commands never executes them, and all imported commands start stopped regardless of any automatic triggers in T3 Code.
 

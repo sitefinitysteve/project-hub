@@ -1,6 +1,6 @@
 [package]
 name = "project-hub"
-version = "1.0.0"
+version = "1.0.1"
 description = "Run local project commands and review Git changes in one window"
 authors = ["Steve McNiven-Scott"]
 license = "MIT"
@@ -35,6 +35,7 @@ clap = { version = "4", features = ["derive"] }
 rmcp = { version = "3", default-features = false, features = ["server", "macros", "transport-io"] }
 schemars = "1"
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
+serde_json_lenient = "0.2.4"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

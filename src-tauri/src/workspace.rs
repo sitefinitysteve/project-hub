@@ -8,6 +8,7 @@ use std::{
 };
 use tauri::Manager;
 mod t3;
+mod vscode;
 
 #[derive(Default)]
 pub struct ProjectCache(RwLock<Option<Vec<Project>>>);
@@ -173,7 +174,23 @@ pub struct Manifest {
     directory: String,
     file: String,
     runner: Option<String>,
-    scripts: Vec<(String, String)>,
+    scripts: Vec<Script>,
+}
+
+// A task may override the working directory of its manifest.
+#[derive(Debug, PartialEq, Serialize)]
+struct Script(
+    String,
+    String,
+    #[serde(skip_serializing_if = "Option::is_none")] Option<String>,
+);
+
+fn read_manifest(path: &Path) -> Option<Vec<u8>> {
+    let meta = path.symlink_metadata().ok()?;
+    if !meta.is_file() || meta.len() > 4 * 1024 * 1024 {
+        return None;
+    }
+    fs::read(path).ok()
 }
 fn manager(dir: &Path, manifest: &Value, fallback: &str) -> String {
     if let Some(runner) = manifest["packageManager"]
@@ -228,16 +245,14 @@ fn scan(path: PathBuf, t3_home: Option<&Path>) -> Vec<Manifest> {
     }
     let mut fallback = manager(&path, &Value::Null, "npm");
     for dir in dirs {
+        let directory = dir
+            .strip_prefix(&path)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        vscode::discover(&dir, &directory, &mut result);
         for file in ["package.json", "composer.json"] {
-            let p = dir.join(file);
-            if !p
-                .symlink_metadata()
-                .is_ok_and(|m| m.is_file() && m.len() <= 4 * 1024 * 1024)
-            {
-                continue;
-            }
-            let Some(json) = fs::read(p)
-                .ok()
+            let Some(json) = read_manifest(&dir.join(file))
                 .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
             else {
                 continue;
@@ -272,16 +287,12 @@ fn scan(path: PathBuf, t3_home: Option<&Path>) -> Vec<Manifest> {
                     continue;
                 };
                 if !body.trim().is_empty() {
-                    scripts.push((name.clone(), body))
+                    scripts.push(Script(name.clone(), body, None))
                 }
             }
             if !scripts.is_empty() {
                 result.push(Manifest {
-                    directory: dir
-                        .strip_prefix(&path)
-                        .unwrap()
-                        .to_string_lossy()
-                        .replace('\\', "/"),
+                    directory: directory.clone(),
                     file: file.into(),
                     runner: Some(runner),
                     scripts,

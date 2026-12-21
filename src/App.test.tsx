@@ -69,6 +69,15 @@ beforeEach(() => {
       case 'discover':
         return [
           { file: 'package.json', runner: 'npm', directory: '', scripts: [['test', 'vitest']] },
+          {
+            file: '.vscode/tasks.json',
+            runner: null,
+            directory: '',
+            scripts: [
+              ['Duplicate', 'npm test'],
+              ['Web test', 'npm test', 'apps/web'],
+            ],
+          },
         ]
       default:
         return
@@ -86,8 +95,10 @@ it('loads a project and imports scripts as stopped commands without starting eit
   render(<App />)
   await screen.findByText('Ready to run')
   key('i', true)
-  fireEvent.click(await screen.findByRole('checkbox'))
-  click('Import 1')
+  fireEvent.click(await screen.findByRole('checkbox', { name: /vitest/ }))
+  expect(screen.getByRole('checkbox', { name: /Duplicate/ })).toHaveProperty('disabled', true)
+  fireEvent.click(screen.getByRole('checkbox', { name: /Web test.*apps\/web/ }))
+  click('Import 2')
   await screen.findByTitle('npm run test')
   expect(ipc).toHaveBeenCalledWith('save', {
     projects: [
@@ -95,12 +106,19 @@ it('loads a project and imports scripts as stopped commands without starting eit
         commands: [
           expect.objectContaining({ name: 'Serve' }),
           expect.objectContaining({ name: 'npm run test', autoStart: false, autoRestart: false }),
+          expect.objectContaining({
+            name: 'Web test',
+            script: 'npm test',
+            directory: 'apps/web',
+            autoStart: false,
+            autoRestart: false,
+          }),
         ],
       }),
     ],
   })
   expect(ipc.mock.calls.some(([cmd]) => cmd === 'start')).toBe(false)
-  expect(sessions.size).toBe(2)
+  expect(sessions.size).toBe(3)
   fireEvent.click(screen.getByTitle('Project options'))
   click('Rename Project…')
   fireEvent.change(screen.getByPlaceholderText('demo'), { target: { value: 'Renamed' } })

@@ -26,7 +26,7 @@ export interface Manifest {
   directory: string
   runner: string | null
   file: string
-  scripts: [string, string][]
+  scripts: [name: string, body: string, directory?: string][]
 }
 export const basename = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() || path
 export const appTargets = ['editorApp', 'fileManagerApp'] as const
@@ -51,17 +51,21 @@ export function quote(name: string, windows: boolean) {
   if (/^[a-z0-9._:/-]+$/i.test(name)) return name
   return "'" + name.replaceAll("'", windows ? "''" : "'\\''") + "'"
 }
-export function imported(m: Manifest, [key, body]: [string, string], windows: boolean) {
+export function imported(
+  m: Manifest,
+  [key, body, directory = m.directory]: Manifest['scripts'][number],
+  windows: boolean,
+) {
   const script = m.runner ? m.runner + ' run ' + quote(key, windows) : body
   return {
     ...newCommand(),
     name: m.runner ? script + (m.directory ? ' · ' + m.directory : '') : key,
     script,
-    directory: m.directory,
+    directory,
   }
 }
 
-// Compare the command that will run, even when T3 gives a package script a different name.
+// Compare the command that will run, even when different sources give it different names.
 export function commandKey(root: string, command: CommandSpec) {
   const normalize = (dir: string) =>
     dir.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/$/, '')
