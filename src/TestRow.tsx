@@ -1,4 +1,5 @@
 import { CircleCheck, CircleX, CircleAlert, FlaskConical, LoaderCircle, X } from 'lucide-react'
+import clsx from 'clsx'
 import { observer } from 'mobx-react-lite'
 import { useEffect, useState } from 'react'
 import type { Project } from './model'
@@ -64,28 +65,41 @@ export const TestIndicator = observer(function TestIndicator({ project, tests }:
   )
 })
 
-export const TestRow = observer(function TestRow({ project, tests }: Props) {
+export const TestRow = observer(function TestRow({
+  project,
+  tests,
+  chosen,
+  onSelect,
+  onLeave,
+}: Props & {
+  chosen: boolean
+  onSelect: () => void
+  onLeave: () => void
+}) {
   const run = tests.runs.get(project.id)
-  if (!run || !tests.visible(project)) return null
-  const subtitle = [run.suite, resultLabel(run), run.blocked && 'Commit blocked']
-    .filter(Boolean)
-    .join(' · ')
+  if (!chosen && !tests.visible(project)) return null
+  const phase = run?.phase ?? 'waiting'
+  const label = run ? resultLabel(run) : labels.waiting
+  const subtitle = [run?.suite, label, run?.blocked && 'Commit blocked'].filter(Boolean).join(' · ')
   return (
-    <div className={'row sub test-row test-' + run.phase}>
-      <button aria-haspopup="dialog" onClick={() => tests.open(project)} title={subtitle}>
-        <ResultIcon phase={run.phase} />
+    <div className={clsx('row sub test-row test-' + phase, { chosen })}>
+      <button aria-current={chosen ? 'page' : undefined} onClick={onSelect} title={subtitle}>
+        <ResultIcon phase={phase} />
         Tests
-        <span className="test-result">{resultLabel(run)}</span>
+        <span className="test-result">{label}</span>
         <span className="spacer" />
-        {run.phase === 'running' && <Elapsed since={run.run} />}
-        {run.phase === 'failed' && !!run.passed && (
+        {run?.phase === 'running' && <Elapsed since={run.run} />}
+        {run?.phase === 'failed' && !!run.passed && (
           <span className="passed-count">{run.passed.toLocaleString()} passed</span>
         )}
       </button>
       <button
         className="dismiss-test"
-        title="Hide this test run"
-        onClick={() => tests.setVisible(project.id, false)}
+        title={run ? 'Hide this test run' : 'Close test results'}
+        onClick={() => {
+          if (run) tests.setVisible(project.id, false)
+          if (chosen) onLeave()
+        }}
       >
         <X />
       </button>

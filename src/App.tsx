@@ -49,6 +49,7 @@ import { TestRow, TestIndicator } from './TestRow'
 import CommandPane from './CommandPane'
 
 import logo from '../src-tauri/icons/128x128@2x.png'
+const TestResults = lazy(() => import('./TestResults'))
 const TestDialog = lazy(() => import('./TestDialog'))
 const Changes = lazy(() => import('./Changes'))
 const Explorer = lazy(() => import('./ExplorerPane'))
@@ -236,7 +237,7 @@ export default observer(function App() {
   } = workspace
   const {
     version,
-    exploring,
+    view,
     projects,
     filter,
     selected,
@@ -404,10 +405,16 @@ export default observer(function App() {
                     project={p}
                     summaries={summaries}
                     narrow={sidebarSize < 260}
-                    chosen={selected === p.id && !exploring}
+                    chosen={selected === p.id && view === 'changes'}
                     onSelect={select}
                   />
-                  <TestRow project={p} tests={tests} />
+                  <TestRow
+                    project={p}
+                    tests={tests}
+                    chosen={selected === p.id && view === 'tests'}
+                    onSelect={() => void select(p, p.id, false, 'tests')}
+                    onLeave={() => void select(p, p.id)}
+                  />
                   {!p.commands.length ? (
                     <button
                       onClick={() => {
@@ -501,7 +508,9 @@ export default observer(function App() {
                 </Fragment>
               ))}
             </div>
-          ) : project && exploring ? (
+          ) : project && view === 'tests' ? (
+            <TestResults key={project.id} project={project} tests={tests} />
+          ) : project && view === 'explorer' ? (
             <Explorer
               key={project.id}
               project={project}
@@ -622,7 +631,7 @@ export default observer(function App() {
                   Show Tests
                 </button>
               )}
-              <button onClick={() => tests.open(menu.project, true)}>
+              <button onClick={() => tests.openSettings(menu.project)}>
                 <FlaskConical />
                 Test Monitor…
               </button>

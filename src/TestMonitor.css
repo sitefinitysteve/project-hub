@@ -87,6 +87,14 @@
     transform: rotate(360deg);
   }
 }
+.test-source {
+  min-height: 21px;
+}
+.test-source button {
+  font-size: 12px;
+  color: var(--mint);
+  padding: 2px 0;
+}
 .test-path {
   margin: 7px 0;
 }
@@ -101,33 +109,64 @@
 .test-markers input {
   width: 76%;
 }
-.test-details.modal {
-  width: min(780px, 92vw);
+.test-results {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.test-results footer time {
+  white-space: nowrap;
 }
 .test-summary {
-  padding: 14px 22px;
+  padding: 10px 15px;
+  border-bottom: 1px solid var(--edge);
+  flex-wrap: wrap;
 }
 .test-row .test-icon,
 .test-summary .test-icon {
   stroke-width: 2;
 }
 .test-log {
-  margin: 0 20px 16px;
-  padding: 14px;
-  border-radius: 8px;
-  background: #101216;
-  border: 1px solid var(--edge);
+  margin: 0;
+  padding: 14px 16px;
+  flex: 1;
+  min-height: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 12px;
   line-height: 1.6;
-  height: min(48vh, 420px);
   user-select: text;
   overflow: auto;
 }
-.test-empty {
-  min-height: 140px;
-}
 .formbody small[role='alert'] {
   color: #ff838b;
+}
+.test-log .log-success,
+.test-log .log-added {
+  color: var(--mint);
+}
+.test-log .log-failure,
+.test-log .log-removed {
+  color: #ff838b;
+}
+.test-log .log-success,
+.test-log .log-failure,
+.test-log .log-stage {
+  font-weight: 600;
+}
+.test-log .log-warning {
+  color: #f4bd68;
+}
+.test-log .log-stage {
+  color: #c4a4ff;
+}
+.test-log .log-location {
+  color: #86c7ff;
+}
+.test-log .log-time {
+  color: #9bcbd5;
+}
+.test-log .log-dim {
+  color: var(--muted);
 }

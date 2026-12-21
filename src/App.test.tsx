@@ -188,10 +188,10 @@ it('monitors a project log independently of commands, hides one run and restores
   click('Test Monitor…')
   const input = await screen.findByLabelText('Test log')
   fireEvent.change(input, { target: { value: '../private.log' } })
-  expect(screen.getByRole('button', { name: 'Start monitoring' })).toHaveProperty('disabled', true)
+  expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true)
   fireEvent.change(input, { target: { value: 'logs/checks.log' } })
   fireEvent.click(screen.getByRole('switch'))
-  click('Start monitoring')
+  click('Save')
   await waitFor(() =>
     expect(ipc).toHaveBeenCalledWith(
       'watch_tests',
@@ -207,12 +207,13 @@ it('monitors a project log independently of commands, hides one run and restores
       }),
     ),
   )
-  const watch = ipc.mock.calls.find(([cmd]) => cmd === 'watch_tests')!
+  const watch = ipc.mock.calls.filter(([cmd]) => cmd === 'watch_tests').at(-1)!
   const { channel } = watch[1] as { channel: Channel<import('./testMonitor').TestRun> }
   const send = (phase: 'running' | 'failed' | 'passed', run: number) =>
     act(() =>
       channel.onmessage({
         project: 'app',
+        path: 'logs/checks.log',
         run,
         modified: run,
         phase,
@@ -229,8 +230,20 @@ it('monitors a project log independently of commands, hides one run and restores
   send('failed', 1)
   click(/Tests.*1 failed/)
   await screen.findByText('Commit blocked')
-  expect(screen.getByText('Assertion in CheckoutTest.php:103')).toBeTruthy()
-  click('Done')
+  expect(screen.getByLabelText('Test output').textContent).toBe('Assertion in CheckoutTest.php:103')
+  expect(
+    screen.getByRole('main').contains(screen.getByRole('region', { name: 'Test results' })),
+  ).toBe(true)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByRole('button', { name: /Tests.*1 failed/ }).getAttribute('aria-current')).toBe(
+    'page',
+  )
+  click('Test monitor settings')
+  await screen.findByRole('dialog', { name: 'Test Monitor' })
+  click('Cancel')
+  expect(screen.getByText('Commit blocked')).toBeTruthy()
+  click('Serve')
+  await screen.findByText('Ready to run')
   fireEvent.click(screen.getByTitle('Hide this test run'))
   send('failed', 1)
   expect(screen.queryByText('1 failed')).toBeNull()
@@ -251,5 +264,104 @@ it('monitors a project log independently of commands, hides one run and restores
   await waitFor(() => expect(screen.queryByTitle('Hide this test run')).toBeNull())
   send('failed', 3)
   expect(screen.queryByText('1 failed')).toBeNull()
+  expect(ipc.mock.calls.some(([cmd]) => cmd === 'start')).toBe(false)
+})
+
+it('automatically discovers a test log, shows its actual path and remembers when stopped', async () => {
+  const view = render(<App />)
+  await screen.findByText('Ready to run')
+  const subscription = () =>
+    ipc.mock.calls.filter(([cmd]) => cmd === 'watch_tests').at(-1)![1] as {
+      projects: unknown[]
+      channel: Channel<import('./testMonitor').TestRun>
+    }
+  const { projects } = subscription()
+  expect(projects).toEqual([
+    {
+      id: 'app',
+      name: 'demo',
+      root: '/tmp/demo',
+      settings: { path: '', notifications: 'failures', onlyActive: false },
+    },
+  ])
+  const report = (path: string, command?: string) =>
+    act(() =>
+      subscription().channel.onmessage({
+        project: 'app',
+        path,
+        command,
+        run: 1,
+        modified: path ? 1 : 0,
+        phase: path || command ? 'running' : 'waiting',
+        suite: '',
+        passed: null,
+        failed: null,
+        duration: null,
+        blocked: false,
+        output: '',
+      }),
+    )
+  report('')
+  expect(screen.queryByTitle('Hide this test run')).toBeNull()
+  const settings = () => {
+    fireEvent.click(screen.getByTitle('Project options'))
+    click('Test Monitor…')
+  }
+  settings()
+  await screen.findByText(/watches test commands automatically/)
+  const path = 'storage/logs/gate/pre-commit.log'
+  report(path)
+  expect(screen.getByLabelText('Test log')).toHaveProperty('value', path)
+  expect(screen.getByText('Detected automatically')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Test log'), { target: { value: 'logs/tests.log' } })
+  click('Use automatic detection')
+  expect(screen.getByLabelText('Test log')).toHaveProperty('value', path)
+  click('Save')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByText('Running')).toBeTruthy()
+  expect(ipc).toHaveBeenCalledWith('save', {
+    projects: [expect.objectContaining({ testMonitor: expect.objectContaining({ path: '' }) })],
+  })
+  click(/Tests.*Running/)
+  await screen.findByText('Waiting for test output…')
+  report('')
+  expect(screen.getByRole('button', { name: /Tests.*Waiting/ }).getAttribute('aria-current')).toBe(
+    'page',
+  )
+  click('Close test results')
+  expect(screen.queryByTitle('Hide this test run')).toBeNull()
+  report('', 'npm test')
+  click(/Tests.*Running/)
+  await screen.findByText('npm test')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  click('Changes')
+  await screen.findByText('Working tree clean')
+  click(/Tests.*Running/)
+  await screen.findByText('npm test')
+  settings()
+  click('Stop monitoring')
+  await waitFor(() => expect(screen.queryByTitle('Hide this test run')).toBeNull())
+  await screen.findByText('Working tree clean')
+  const saved = ipc.mock.calls.filter(([cmd]) => cmd === 'save').at(-1)![1] as {
+    projects: unknown[]
+  }
+  expect(saved.projects).toEqual([
+    expect.objectContaining({ testMonitor: expect.objectContaining({ disabled: true }) }),
+  ])
+  expect(ipc).toHaveBeenCalledWith('watch_tests', expect.objectContaining({ projects: [] }))
+  view.unmount()
+  const original = ipc.getMockImplementation()!
+  ipc.mockClear()
+  ipc.mockImplementation((cmd, args) =>
+    cmd === 'load' ? Promise.resolve(saved.projects) : original(cmd, args),
+  )
+  render(<App />)
+  await screen.findByText('Ready to run')
+  expect(ipc.mock.calls.some(([cmd]) => cmd === 'watch_tests')).toBe(false)
+  settings()
+  click('Start monitoring')
+  await waitFor(() =>
+    expect(ipc).toHaveBeenCalledWith('watch_tests', expect.objectContaining({ projects })),
+  )
   expect(ipc.mock.calls.some(([cmd]) => cmd === 'start')).toBe(false)
 })

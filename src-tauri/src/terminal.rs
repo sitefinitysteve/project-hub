@@ -1,3 +1,7 @@
+use crate::test_monitor::{
+    command::{Capture, Registry},
+    Monitor,
+};
 use crate::workspace::Command;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use globset::{GlobBuilder, GlobSetBuilder};
@@ -20,6 +24,7 @@ struct Session {
     master: Box<dyn MasterPty + Send>,
     input: std::sync::mpsc::SyncSender<String>,
     pid: u32,
+    tests: Option<Capture>,
     _watch: Option<RecommendedWatcher>,
 }
 #[derive(Clone, Default)]
@@ -112,6 +117,7 @@ fn shell(dir: &Path, script: &str) -> CommandBuilder {
 #[tauri::command]
 pub async fn start(
     sessions: State<'_, Sessions>,
+    monitor: State<'_, Monitor>,
     folder: PathBuf,
     command: Command,
     cols: u16,
@@ -119,8 +125,9 @@ pub async fn start(
     channel: Channel<Event>,
 ) -> Result<(), String> {
     let sessions = sessions.inner().clone();
+    let tests = monitor.commands.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        spawn(sessions, folder, command, cols, rows, channel)
+        spawn(sessions, tests, folder, command, cols, rows, channel)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -128,6 +135,7 @@ pub async fn start(
 
 fn spawn(
     sessions: Sessions,
+    tests: Registry,
     folder: PathBuf,
     command: Command,
     cols: u16,
@@ -188,6 +196,7 @@ fn spawn(
             }
         }
     });
+    let capture = tests.begin(&folder, command.name, &command.script);
     map.insert(
         id.clone(),
         Session {
@@ -196,6 +205,7 @@ fn spawn(
             master: pair.master,
             input: send,
             pid,
+            tests: capture.clone(),
             _watch: watcher,
         },
     );
@@ -231,6 +241,9 @@ fn spawn(
                     Err(_) => break,
                 }
             }
+            if let Some(tests) = &capture {
+                tests.output(&batch);
+            }
             if output.send(Event::Output(STANDARD.encode(&batch))).is_err() {
                 break;
             }
@@ -240,8 +253,11 @@ fn spawn(
     thread::spawn(move || {
         let code = child.wait().map(|s| s.exit_code()).unwrap_or(1);
         let session = sessions.running.lock().unwrap().remove(&id);
-        drop(session);
+        let tests = session.and_then(|s| s.tests);
         let _ = drained.recv_timeout(Duration::from_millis(400));
+        if let Some(tests) = tests {
+            tests.finish(code);
+        }
         let _ = channel.send(Event::Exit(code));
     });
     Ok(())
@@ -282,7 +298,12 @@ fn signal(pid: u32, _: usize) {
 #[tauri::command]
 pub fn stop(sessions: State<'_, Sessions>, id: String) {
     let sessions = sessions.inner().clone();
-    let pid = sessions.running.lock().unwrap().get(&id).map(|s| s.pid);
+    let pid = sessions.running.lock().unwrap().get(&id).map(|s| {
+        if let Some(tests) = &s.tests {
+            tests.stop();
+        }
+        s.pid
+    });
     if let Some(pid) = pid {
         thread::spawn(move || {
             for step in 0..3 {
@@ -383,6 +404,7 @@ mod tests {
                 master: pair.master,
                 input: std::sync::mpsc::sync_channel(1).0,
                 pid: 0,
+                tests: None,
                 _watch: None,
             },
         );

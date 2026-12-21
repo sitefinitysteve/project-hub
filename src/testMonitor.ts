@@ -3,13 +3,22 @@ import { comparer, observable, reaction } from 'mobx'
 import { title, type Project } from './model'
 
 export type TestSettings = {
+  disabled?: boolean
   path: string
   onlyActive: boolean
   notifications: 'off' | 'failures' | 'all'
   markers?: { start: string; passed: string; failed: string }
 }
 
+export const automaticTests: TestSettings = {
+  path: '',
+  onlyActive: false,
+  notifications: 'failures',
+}
+
 export type TestRun = {
+  command?: string | null
+  path: string
   project: string
   run: number
   modified: number
@@ -25,17 +34,16 @@ export type TestRun = {
 export function createTestMonitor(projects: () => Project[], report: (error: unknown) => void) {
   const runs = observable.map<string, TestRun>(undefined, { deep: false })
   const overrides = observable.map<string, boolean>()
-  const dialog = observable({ id: '', settings: false })
-  function open(project: Project, settings = false) {
-    dialog.settings = settings
+  const dialog = observable({ id: '' })
+  function openSettings(project: Project) {
     dialog.id = project.id
   }
   function visible(project: Project) {
     const run = runs.get(project.id)
-    if (!project.testMonitor || !run) return false
+    if (project.testMonitor?.disabled || !run) return false
     return (
       overrides.get(project.id) ??
-      (!project.testMonitor.onlyActive || ['running', 'failed', 'error'].includes(run.phase))
+      (!project.testMonitor?.onlyActive || ['running', 'failed', 'error'].includes(run.phase))
     )
   }
   function setVisible(id: string, value: boolean) {
@@ -55,12 +63,12 @@ export function createTestMonitor(projects: () => Project[], report: (error: unk
     const stop = reaction(
       () =>
         projects()
-          .filter((p) => p.testMonitor)
+          .filter((p) => !p.testMonitor?.disabled)
           .map((p) => ({
             id: p.id,
             root: p.path,
             name: title(p),
-            settings: p.testMonitor!,
+            settings: p.testMonitor ?? automaticTests,
           }))
           .sort((a, b) => a.id.localeCompare(b.id)),
       (sources, previous) => {
@@ -79,8 +87,13 @@ export function createTestMonitor(projects: () => Project[], report: (error: unk
         channel.onmessage = (result) => {
           if (channel !== current) return
           const id = result.project
+          if (!result.path && !result.command) {
+            runs.delete(id)
+            overrides.delete(id)
+            return
+          }
           const prior = runs.get(id)
-          if (!prior || prior.run !== result.run) {
+          if (!prior || prior.command !== result.command || prior.run !== result.run) {
             overrides.delete(id)
             try {
               if (
@@ -104,7 +117,7 @@ export function createTestMonitor(projects: () => Project[], report: (error: unk
       current = undefined
     }
   }
-  return { runs, start, visible, setVisible, open, dialog }
+  return { runs, start, visible, setVisible, openSettings, dialog }
 }
 
 export type TestMonitor = ReturnType<typeof createTestMonitor>

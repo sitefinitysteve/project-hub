@@ -30,13 +30,21 @@ pub(super) struct ResultSummary {
     pub detail: usize,
 }
 
-static ANSI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1b\[[0-?]*[ -/]*[@-~]").unwrap());
+static ANSI: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\x1b(?:c|\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b\n]*(?:\x07|\x1b\\)|[()][0-9A-B])")
+        .unwrap()
+});
+static WATCH_FOOTER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:PASS\s+Waiting|FAIL\s+Tests failed\. Watching) for file changes").unwrap()
+});
 static START: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(?:[🧪⚛️ ]*Running (Unit/Feature tests|scoped tests|Vitest|tests)\b|RERUN\b|(?:RUN|DEV)\s+v\d+\.|PHPUnit \d+\.|(?:PASS|FAIL)\s+\S+)").unwrap()
 });
 static SUMMARY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:Tests\s*:?\s+\d+\s+(?:passed|failed|skipped|todo|pending|incomplete|risky)|OK \(\d+ tests?,|Tests: \d+, Assertions:)").unwrap()
+    Regex::new(r"^(?:Tests\s*:?\s+\d+\s+(?:passed|failed|skipped|todo|pending|incomplete|risky)|test result: (?:ok|FAILED)\. \d+ passed;|(?:=+ )?\d+ (?:passed|failed)(?:, [^=]+)? in [\d.]+s|OK \(\d+ tests?,|Tests: \d+, Assertions:)").unwrap()
 });
+static NODE_OR_BUN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:(?:ℹ|#) (pass|fail) (\d+)|(\d+) (pass|fail))$").unwrap());
 static COUNTS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(\d+) (passed|failed|tests?)\b|(?:Errors|Failures): (\d+)").unwrap()
 });
@@ -85,6 +93,10 @@ pub(super) fn parse_more(
             }
             continue;
         }
+        // Vitest prints PASS or FAIL again while it waits for the next edit.
+        if WATCH_FOOTER.is_match(line) {
+            continue;
+        }
         if let Some(m) = START.captures(line) {
             let suite = match m.get(1).map(|s| s.as_str()) {
                 Some("Unit/Feature tests") => "Unit & feature",
@@ -106,6 +118,22 @@ pub(super) fn parse_more(
                     detail: pos,
                     suite,
                     ..Default::default()
+                };
+            }
+        } else if let Some(count) = NODE_OR_BUN.captures(line) {
+            let (kind, value) = if let Some(kind) = count.get(1) {
+                (kind.as_str(), &count[2])
+            } else {
+                (&count[4], &count[3])
+            };
+            if kind == "pass" {
+                run.passed = value.parse().ok();
+            } else {
+                run.failed = value.parse().ok();
+                run.phase = match run.failed {
+                    Some(0) if run.passed.unwrap_or(0) > 0 => Passed,
+                    Some(0) | None => Incomplete,
+                    Some(_) => Failed,
                 };
             }
         } else if SUMMARY.is_match(line) {
@@ -162,6 +190,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn terminal_links_preserve_only_the_visible_text() {
+        assert_eq!(
+            plain(b"\x1b]8;;file:///tmp/a.ts\x1b\\a.ts:10\x1b]8;;\x07\x1b(B\x1b[0m"),
+            "a.ts:10"
+        );
+    }
+
+    #[test]
     fn distinguishes_consecutive_suites_and_reports_a_blocked_commit() {
         let text = plain("⚛️  Running Vitest (React/TS unit tests)...\n RUN  v5.0.1\n Tests  32 passed (32)\n✅ Vitest tests passed!\n🧪 Running Unit/Feature tests (parallel)...\r\n......\nFAILED  Tests\\Feature\\Example\n\x1b[31mTests:    1 failed, 5744 passed (52178 assertions)\x1b[0m\nDuration: 288.86s\n❌ UNIT/FEATURE TESTS FAILED - COMMIT BLOCKED\n".as_bytes());
         let run = parse(&text, None);
@@ -201,6 +237,20 @@ mod tests {
     #[test]
     fn matches_runner_summaries_and_ignores_other_checks() {
         for (log, phase, passed, failed) in [
+            (
+                "ℹ tests 1\nℹ pass 1\nℹ fail 0",
+                Phase::Passed,
+                Some(1),
+                Some(0),
+            ),
+            ("# pass 8\n# fail 2", Phase::Failed, Some(8), Some(2)),
+            ("  12 pass\n  0 fail", Phase::Passed, Some(12), Some(0)),
+            (
+                "=== 2 failed, 8 passed in 1.30s ===",
+                Phase::Failed,
+                Some(8),
+                Some(2),
+            ),
             (
                 "PHPUnit 12.0.1\nOK (10 tests, 21 assertions)",
                 Phase::Passed,

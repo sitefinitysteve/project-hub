@@ -107,12 +107,16 @@ Patterns start from the command's working directory and skip `.git`. When a matc
 
 ### Monitor test results
 
-If a Git hook or test runner writes to a text log, open the project’s **… → Test Monitor…** and choose the log with **Browse…** or enter a project-relative path. Choose **Start monitoring**. Project Hub reads the log while the app is open, even when minimized. You can run the tests from another terminal or editor.
+Test Monitor is on by default for new and existing projects. Start a saved test command in Project Hub, such as `npm test`, `php artisan test`, `cargo test`, `pytest` or `npx vitest`. Project Hub follows the command’s terminal output and exit status, even when minimized. No log file or Git hook is required. Starting a second test command in the same project switches monitoring to that command. Commands typed directly into an interactive shell are outside the monitor.
 
-- **Tests** appears under **Changes**. Click it for recent output and the latest result. A green command dot means the command is running. Check **Tests** for the test outcome.
+Tests launched in another app need to write to a project log that Project Hub can read. Project Hub looks for common test logs such as `tests.log`, `logs/test.log` and `vitest.log`. Project Hub also checks for a literal path to a file named `pre-commit.log` in the `pre-commit` hook under `.husky/`, `.githooks/` or `.git/hooks/`. Project Hub never executes hooks or starts tests during discovery.
+
+Open **… → Test Monitor…** to see the detected log. To pin a specific file, choose **Browse…** or enter a project-relative path and click **Save**. Choose **Use automatic detection** and save to resume log discovery. Test commands are monitored alongside either log. If runs overlap, both can send notifications and a failure stays visible until a new run starts.
+
+- **Tests** appears under **Changes**. Click it to follow live output in the right pane. Color highlights help you spot failures, skipped tests and differences between expected and received values, even in plain-text logs. Switch back to **Changes** or a command at any time. A green command dot means the command is running. Check **Tests** for the test outcome.
 - Click **×** to dismiss the current run. The next run appears automatically. Choose **… → Show Tests** to restore a hidden row, or enable **Only show running or failed tests** to hide passes.
-- **Auto-detect** recognizes common Pest, PHPUnit, Vitest and Jest summaries. The running indicator needs a recognizable start line. For other formats, choose **Custom messages** and enter a distinct, case-sensitive phrase for each state.
-- Desktop notifications default to **Failures**. Choose **All results** or **Off** in **Test Monitor…**. Existing results load silently. **Stop monitoring** leaves the log and test runner alone.
+- **Auto-detect** recognizes common Pest, PHPUnit, Vitest, Jest, Node, Bun, Cargo and pytest summaries. File-based monitoring needs a recognizable start line to show a running indicator. For other formats, choose **Custom messages** and enter a distinct, case-sensitive phrase for each state.
+- Desktop notifications default to **Failures**. Choose **All results** or **Off** in **Test Monitor…**. Existing results load silently. **Stop monitoring** stays off for that project across restarts. Choose **Start monitoring** to resume.
 
 ### Startup order, health checks, and auto-restart
 

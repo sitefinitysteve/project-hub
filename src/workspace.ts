@@ -43,7 +43,7 @@ export function createWorkspace() {
   const state = observable(
     {
       version: '',
-      exploring: false,
+      view: 'changes' as 'changes' | 'explorer' | 'tests',
       projects: [] as Project[],
       filter: '',
       selected: '',
@@ -129,7 +129,7 @@ export function createWorkspace() {
         .get()
         .filter((row) => row.expanded)
         .map(({ p }) => p.path),
-    () => (!command.get() && !state.exploring ? project.get()?.path : undefined),
+    () => (!command.get() && state.view === 'changes' ? project.get()?.path : undefined),
   )
   function report(e: unknown) {
     state.error = String(e)
@@ -140,15 +140,20 @@ export function createWorkspace() {
     state.reordering = false
     if (!layouts.has(p.id)) layouts.set(p.id, new PaneLayout())
     const group = layouts.get(p.id)!
-    state.exploring = false
+    state.view = 'changes'
     state.selected = id || group.active || p.commands[0]?.id || p.id
     if (state.selected !== p.id) group.open(state.selected, beside)
   }
-  async function select(p: Project, id?: string, beside = false, openExplorer = false) {
+  async function select(
+    p: Project,
+    id?: string,
+    beside = false,
+    view: typeof state.view = 'changes',
+  ) {
     if (projectView.current?.fileEditor && !(await projectView.current?.fileEditor.canLeave()))
       return false
     activate(p, id, beside)
-    state.exploring = openExplorer
+    state.view = view
     collapsed.delete(p.id)
     return true
   }
@@ -158,8 +163,8 @@ export function createWorkspace() {
     else collapsed.add(id)
   }
   function explore(p: Project) {
-    if (state.exploring && project.get() === p) return
-    void select(p, p.id, false, true)
+    if (state.view === 'explorer' && project.get() === p) return
+    void select(p, p.id, false, 'explorer')
   }
   function focusPane(id: string) {
     const group = layout.get()
@@ -343,7 +348,8 @@ export function createWorkspace() {
     Object.assign(p, patch)
     if ('testMonitor' in patch) {
       tests.dialog.id = ''
-      if (patch.testMonitor) collapsed.delete(p.id)
+      if (!patch.testMonitor?.disabled) collapsed.delete(p.id)
+      else if (state.selected === p.id && state.view === 'tests') state.view = 'changes'
       return
     }
     setup(p)

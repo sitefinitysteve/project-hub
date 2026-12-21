@@ -127,6 +127,7 @@ mod tests {
         let projects = json!([
             {
                 "id": "p", "path": folder.path(), "alias": "My App", "iconPath": "icon.png",
+                "testMonitor": {"disabled":true,"path":"","onlyActive":false,"notifications":"failures"},
                 "editorApp": "/Applications/Editor.app", "fileManagerApp": "/Applications/Bloom.app",
                 "commands": [{
                     "id": "c", "name": "Watch", "script": "touch never-run", "directory": "src",
