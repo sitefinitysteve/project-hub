@@ -31,6 +31,19 @@ Working across multiple repos often means hunting through unnamed terminal tabs 
 - **Inspect logs side by side.** Open commands in split panes, type into interactive prompts, and close a pane while its process keeps running.
 - **Automate startup and restarts.** Wait for an HTTP health check or log line before starting dependent commands, and restart a process automatically when matching source files change.
 
+## Idle memory on macOS
+
+We measured both apps with one small Git repository open and no commands running. The totals include each app’s helper processes.
+
+| App | Desktop runtime | Median physical footprint |
+| --- | --- | ---: |
+| Project Hub 1.0.3 release build | Tauri and macOS WebKit | 110 MiB |
+| VS Code 1.151.1 | Electron | 973 MiB |
+
+We opened one window per app on an M3 Max Mac running macOS 27.2.1. Project Hub used an isolated settings file and showed a clean Changes view. VS Code opened Explorer in Restricted Mode with a fresh profile, user extensions disabled and the built-in chat pane visible. Both used the same repo with one README. After 20 seconds, we took five samples of each app’s total physical footprint, two seconds apart. The table shows the median, rounded to the nearest MiB.
+
+These numbers describe the two apps at idle. They don’t isolate the cost of Electron or WebKit. Larger projects, open diffs, extensions and running terminals can change memory use.
+
 ## Install
 
 Download the installer for your machine under **Assets** on the [GitHub Releases page](https://github.com/sitefinitysteve/project-hub/releases). If you want to compile it yourself, see [Build Project Hub](docs/development.md).

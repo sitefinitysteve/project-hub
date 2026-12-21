@@ -141,9 +141,15 @@ it('leaves commands running when the handoff cannot be written', async () => {
 it('discards the handoff and restarts stopped commands if installation fails', async () => {
   const { update, installUpdate } = await withUpdate()
   const item = session('manual', 'Running')
+  const slow = session('slow', 'Running')
+  vi.spyOn(slow, 'stop')
+  stop.mockImplementationOnce(async () => {
+    slow.phase = 'Stopping'
+  })
   vi.mocked(update.install).mockRejectedValueOnce('install failed')
   await installUpdate(approve, stop)
   expect(invoke).toHaveBeenLastCalledWith('take_update_session')
   expect(item.start).toHaveBeenCalledOnce()
+  expect(slow.stop).toHaveBeenCalledWith(true)
   expect(relaunch).not.toHaveBeenCalled()
 })

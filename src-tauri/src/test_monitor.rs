@@ -1,18 +1,19 @@
 mod parser;
-use parser::{parse, plain, Phase, ResultSummary};
+use parser::{parse_more, plain, Phase, ResultSummary};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     fs::{self, File},
     io::{Read, Seek, SeekFrom},
     path::{Component, Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{mpsc, Mutex},
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::{ipc::Channel, AppHandle, State};
 use tauri_plugin_notification::NotificationExt;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Markers {
     start: String,
     passed: String,
@@ -37,7 +38,7 @@ pub struct Source {
     settings: Settings,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Update {
     project: String,
@@ -48,20 +49,21 @@ pub struct Update {
     output: String,
 }
 
+type Subscription = (Vec<Source>, Channel<Update>);
+
 #[derive(Default)]
-pub struct Monitor(Mutex<Option<Arc<()>>>);
+pub struct Monitor(Mutex<Option<mpsc::Sender<Subscription>>>);
 
 #[derive(Default)]
 struct Watch {
     stamp: Option<(SystemTime, u64)>,
-    previous: Vec<u8>,
-    // Absolute start of the current tail in raw bytes.
-    tail_offset: u64,
-    summary: ResultSummary,
-    parsed: usize,
-    run: u64,
-    initialized: bool,
+    anchor: Vec<u8>,
+    stream: Stream,
+    last: Option<Update>,
 }
+
+const LIMIT: u64 = 512 * 1024;
+const OUTPUT: usize = 48 * 1024;
 
 fn stale(time: SystemTime) -> bool {
     time.elapsed()
@@ -74,10 +76,68 @@ fn millis(time: SystemTime) -> u64 {
         .as_millis() as u64
 }
 
-const LIMIT: u64 = 512 * 1024;
+// Only complete lines advance the parser. Preview a partial last line without
+// counting it twice if the writer finishes it on a later poll.
+#[derive(Default)]
+struct Stream {
+    summary: ResultSummary,
+    pending: Vec<u8>,
+    parsed: usize,
+    recent: String,
+}
 
-// A hook can truncate, replace or create the file between samples. Check the
-// current path each time and keep a bounded tail, even for long-lived runners.
+fn tail(text: &str) -> &str {
+    let mut start = text.len().saturating_sub(OUTPUT);
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    &text[start..]
+}
+
+impl Stream {
+    fn ingest(&mut self, bytes: &[u8], markers: Option<&Markers>) -> (ResultSummary, String) {
+        self.pending.extend_from_slice(bytes);
+        let split = self
+            .pending
+            .iter()
+            .rposition(|&b| b == b'\n')
+            .map_or(0, |n| n + 1);
+        if split > 0 {
+            let complete = plain(&self.pending[..split]);
+            self.summary = parse_more(
+                &complete,
+                markers,
+                std::mem::take(&mut self.summary),
+                self.parsed,
+            );
+            if self.summary.detail >= self.parsed {
+                self.recent.clear();
+                self.recent
+                    .push_str(&complete[self.summary.detail - self.parsed..]);
+            } else {
+                self.recent.push_str(&complete);
+            }
+            self.parsed += complete.len();
+            self.recent = tail(&self.recent).to_owned();
+            self.pending.drain(..split);
+        }
+        if self.pending.len() > OUTPUT {
+            self.pending.drain(..self.pending.len() - OUTPUT);
+        }
+        let partial = plain(&self.pending);
+        let result = parse_more(&partial, markers, self.summary.clone(), self.parsed);
+        let mut output = if result.detail == self.parsed {
+            String::new()
+        } else {
+            self.recent.clone()
+        };
+        output.push_str(&partial);
+        (result, tail(&output).trim().to_owned())
+    }
+}
+
+// Compare raw bytes immediately before the previous EOF. This distinguishes
+// appends from a rewritten log without converting raw offsets to UTF-8 offsets.
 fn read_log(root: &Path, relative: &str, watch: &mut Watch) -> Result<Option<Vec<u8>>, String> {
     let path = Path::new(relative);
     if relative.is_empty()
@@ -92,6 +152,7 @@ fn read_log(root: &Path, relative: &str, watch: &mut Watch) -> Result<Option<Vec
         Ok(meta) => meta,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             watch.stamp = None;
+            watch.anchor.clear();
             return Ok(Some(Vec::new()));
         }
         Err(e) => return Err(e.to_string()),
@@ -100,127 +161,140 @@ fn read_log(root: &Path, relative: &str, watch: &mut Watch) -> Result<Option<Vec
         return Err("Choose a regular log file.".into());
     }
     let stamp = (meta.modified().map_err(|e| e.to_string())?, meta.len());
-    if Some(stamp) == watch.stamp && !(watch.summary.phase == Phase::Running && stale(stamp.0)) {
+    if Some(stamp) == watch.stamp {
+        if watch
+            .last
+            .as_ref()
+            .is_some_and(|u| u.result.phase == Phase::Running)
+            && stale(stamp.0)
+        {
+            return Ok(Some(Vec::new()));
+        }
         return Ok(None);
     }
+    let old_len = watch.stamp.map_or(0, |(_, len)| len);
     let canonical = dunce::canonicalize(path).map_err(|e| e.to_string())?;
     if !canonical.starts_with(dunce::canonicalize(root).map_err(|e| e.to_string())?) {
+        watch.stamp = Some(stamp);
         return Err("Choose a log inside this project.".into());
     }
     let mut file = File::open(canonical).map_err(|e| e.to_string())?;
-    file.seek(SeekFrom::Start(meta.len().saturating_sub(LIMIT)))
-        .map_err(|e| e.to_string())?;
-    let mut bytes = Vec::new();
-    file.take(LIMIT)
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    let len = meta.len();
+    let mut from = 0;
+    if !watch.anchor.is_empty() && len >= old_len {
+        file.seek(SeekFrom::Start(old_len - watch.anchor.len() as u64))
+            .map_err(|e| e.to_string())?;
+        let mut probe = vec![0; watch.anchor.len()];
+        if file.read_exact(&mut probe).is_ok() && probe == watch.anchor {
+            from = old_len;
+        }
+    }
+    if from == 0 {
+        watch.anchor.clear();
+        watch.stream = Stream::default();
+    }
+    let pos = from.max(len.saturating_sub(LIMIT));
+    if pos > from {
+        watch.stream.pending.clear();
+    }
+    file.seek(SeekFrom::Start(pos)).map_err(|e| e.to_string())?;
+    let mut bytes = vec![0; (len - pos) as usize];
+    file.read_exact(&mut bytes).map_err(|e| e.to_string())?;
+    watch.stamp = Some((meta.modified().map_err(|e| e.to_string())?, len));
     if bytes.contains(&0) {
         return Err("Expected a text log.".into());
     }
-    watch.stamp = Some(stamp);
+    watch.anchor.extend_from_slice(&bytes);
+    watch.anchor = watch.anchor[watch.anchor.len().saturating_sub(2048)..].to_vec();
     Ok(Some(bytes))
 }
 
 impl Watch {
     fn sample(&mut self, source: &Source) -> Option<(Update, bool)> {
-        let (bytes, text, mut result) = match read_log(&source.root, &source.settings.path, self) {
+        let (mut result, output, reset) = match read_log(&source.root, &source.settings.path, self)
+        {
             Ok(None) => return None,
             Ok(Some(bytes)) => {
-                let text = plain(&bytes);
-                let markers = source.settings.markers.as_ref();
-                // Reuse complete lines on append. Reparse an unfinished line,
-                // replacement or truncated file so a partial count cannot stick.
-                let result = if self.previous.ends_with(b"\n")
-                    && self.tail_offset == 0
-                    && bytes.starts_with(&self.previous)
-                    && self.summary.phase != Phase::Incomplete
-                {
-                    parser::parse_more(
-                        &text[self.parsed..],
-                        markers,
-                        self.summary.clone(),
-                        self.parsed,
-                    )
-                } else {
-                    parse(&text, markers)
-                };
-                (bytes, text, result)
+                if self.stamp.is_none() {
+                    self.stream = Stream::default();
+                }
+                let reset = self.stream.parsed == 0 && self.stream.pending.is_empty();
+                let (result, output) = self.stream.ingest(&bytes, source.settings.markers.as_ref());
+                (result, output, reset)
             }
             Err(message) => {
-                self.stamp = None;
+                self.anchor.clear();
+                self.stream = Stream::default();
                 (
-                    message.as_bytes().to_owned(),
-                    message,
                     ResultSummary {
                         phase: Phase::Error,
                         ..Default::default()
                     },
+                    message,
+                    true,
                 )
             }
         };
-        if self.initialized
-            && bytes == self.previous
-            && self.stamp.is_none()
-            && self.summary.phase == result.phase
-        {
-            return None;
-        }
         let modified = self.stamp.map_or(0, |(time, _)| millis(time));
         if result.phase == Phase::Running && self.stamp.is_some_and(|(time, _)| stale(time)) {
             result.phase = Phase::Incomplete;
         }
-        let offset = self.stamp.map_or(0, |(_, len)| len.saturating_sub(LIMIT));
-        // With a sliding tail the same summary moves to the left on every
-        // append. Compare overlapping output before treating it as a rerun.
-        let slid = offset.saturating_sub(self.tail_offset) as usize;
-        let same_run = if slid > 0 && slid < self.previous.len() {
-            // File sizes refer to the raw file, parser offsets to normalized
-            // output. ANSI escapes and CRLF take different amounts of space.
-            let dropped = plain(&self.previous[..slid]).len();
-            bytes.starts_with(&self.previous[slid..])
-                && self.summary.start.saturating_sub(dropped) == result.start
-        } else {
-            self.summary.start == result.start && bytes.starts_with(&self.previous)
-        };
-        self.tail_offset = offset;
-        let new_run = !self.initialized
-            || !same_run
-            || self.summary.phase == Phase::Waiting && result.phase != Phase::Waiting;
-        if new_run {
-            self.run = modified.max(self.run + 1);
-        }
-        let alert = self.initialized
-            && (new_run || result.phase != self.summary.phase)
-            && match source.settings.notifications.as_str() {
-                "all" => matches!(result.phase, Phase::Passed | Phase::Failed),
-                "failures" => result.phase == Phase::Failed,
-                _ => false,
+        let mut run = modified;
+        let mut alert = false;
+        if let Some(last) = &self.last {
+            if last.modified == modified
+                && last.output == output
+                && last.result.phase == result.phase
+            {
+                return None;
+            }
+            let new_run = reset
+                || last.result.start != result.start
+                || last.result.phase == Phase::Waiting && result.phase != Phase::Waiting;
+            run = if new_run {
+                modified.max(last.run + 1)
+            } else {
+                last.run
             };
-        self.initialized = true;
-        self.summary = result.clone();
-        self.parsed = text.len();
-        let detail = &text[result.detail..];
-        let mut start = detail.len().saturating_sub(48 * 1024);
-        while !detail.is_char_boundary(start) {
-            start += 1;
+            alert = (new_run || result.phase != last.result.phase)
+                && match source.settings.notifications.as_str() {
+                    "all" => matches!(result.phase, Phase::Passed | Phase::Failed),
+                    "failures" => result.phase == Phase::Failed,
+                    _ => false,
+                };
         }
-        let output = detail[start..].trim().to_owned();
-        self.previous = bytes;
-        Some((
-            Update {
-                project: source.id.clone(),
-                result,
-                run: self.run,
-                modified,
-                output,
-            },
-            alert,
-        ))
+        let update = Update {
+            project: source.id.clone(),
+            result,
+            run,
+            modified,
+            output,
+        };
+        self.last = Some(update.clone());
+        Some((update, alert))
     }
 }
 
-// Webviews can suspend timers when minimized. Keep detection and notifications
-// on the native side and only sample projects with a configured log.
+type Sources = HashMap<String, (Source, Watch)>;
+
+fn reconfigure(current: &mut Sources, projects: Vec<Source>) {
+    let mut old = std::mem::take(current);
+    for source in projects {
+        let watch = old
+            .remove(&source.id)
+            .filter(|(prev, _)| {
+                prev.root == source.root
+                    && prev.settings.path == source.settings.path
+                    && prev.settings.markers == source.settings.markers
+            })
+            .map(|(_, watch)| watch)
+            .unwrap_or_default();
+        current.insert(source.id.clone(), (source, watch));
+    }
+}
+
+// Use one native worker so a minimized webview can suspend its timers.
 #[tauri::command]
 pub fn watch_tests(
     app: AppHandle,
@@ -228,26 +302,32 @@ pub fn watch_tests(
     projects: Vec<Source>,
     channel: Channel<Update>,
 ) {
-    let token = Arc::new(());
-    let current = Arc::downgrade(&token);
-    *monitor.0.lock().unwrap() = Some(token);
+    let mut worker = monitor.0.lock().unwrap();
     if projects.is_empty() {
+        *worker = None;
         return;
     }
-    thread::spawn(move || {
-        let mut sources: Vec<_> = projects
-            .into_iter()
-            .map(|source| (source, Watch::default()))
-            .collect();
+    let (tx, rx) = mpsc::channel();
+    let sender = worker.get_or_insert_with(|| {
+        thread::spawn(move || monitor_logs(app, rx));
+        tx
+    });
+    let _ = sender.send((projects, channel));
+}
+
+fn monitor_logs(app: AppHandle, rx: mpsc::Receiver<Subscription>) {
+    let mut sources = Sources::new();
+    let mut next = rx.recv().ok();
+    while let Some((projects, channel)) = next.take() {
+        reconfigure(&mut sources, projects);
+        for (_, watch) in sources.values() {
+            if let Some(last) = &watch.last {
+                let _ = channel.send(last.clone());
+            }
+        }
         loop {
-            for (source, watch) in &mut sources {
-                if current.strong_count() == 0 {
-                    return;
-                }
+            for (source, watch) in sources.values_mut() {
                 if let Some((update, alert)) = watch.sample(source) {
-                    if current.strong_count() == 0 {
-                        return;
-                    }
                     if alert {
                         let failed = update.result.phase == Phase::Failed;
                         let mut body = if failed {
@@ -272,16 +352,20 @@ pub fn watch_tests(
                             .body(body)
                             .show();
                     }
-                    if channel.send(update).is_err() {
-                        return;
-                    }
+                    let _ = channel.send(update);
                 }
             }
-            thread::sleep(Duration::from_millis(800));
+            match rx.recv_timeout(Duration::from_millis(800)) {
+                Ok(config) => {
+                    next = Some(config);
+                    break;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            }
         }
-    });
+    }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -394,12 +478,77 @@ mod tests {
         assert!(alert);
         writeln!(
             fs::OpenOptions::new().append(true).open(&path).unwrap(),
-            "time taken"
+            "time taken!"
         )
         .unwrap();
         let (later, alert) = watch.sample(&source).unwrap();
         assert!(!alert);
         assert_eq!(failure.run, later.run);
+    }
+
+    #[test]
+    fn scoped_run_survives_large_writes_partial_lines_and_reconfiguration() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tests.log");
+        let mut projects = Sources::new();
+        let mut first = source(dir.path());
+        first.settings.notifications = "all".into();
+        reconfigure(&mut projects, vec![first]);
+        let (config, watch) = projects.get_mut("one").unwrap();
+        fs::write(
+            &path,
+            "🧪 Running scoped tests (parallel): tests/A tests/B\r\n",
+        )
+        .unwrap();
+        let (start, _) = watch.sample(config).unwrap();
+        let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        write!(
+            file,
+            "{}\nTests: 14 pas",
+            "\x1b[32m✓\x1b[0m\r\n".repeat(60000)
+        )
+        .unwrap();
+        let (partial, alert) = watch.sample(config).unwrap();
+        assert_eq!(partial.result.phase, Phase::Running);
+        assert!(!alert);
+        let mut renamed = source(dir.path());
+        renamed.name = "Renamed".into();
+        renamed.settings.notifications = "all".into();
+        let mut other = source(dir.path());
+        other.id = "two".into();
+        reconfigure(&mut projects, vec![other, renamed]);
+        let (config, watch) = projects.get_mut("one").unwrap();
+        writeln!(file, "sed").unwrap();
+        let (still, alert) = watch.sample(config).unwrap();
+        assert!(!alert);
+        assert_eq!(still.result.phase, Phase::Running);
+        assert_eq!(still.result.passed, Some(14));
+        assert_eq!(still.run, start.run);
+        writeln!(
+            file,
+            "Tests: 1 failed, 5 passed\n❌ UNIT/FEATURE TESTS FAILED - COMMIT BLOCKED"
+        )
+        .unwrap();
+        let (end, alert) = watch.sample(config).unwrap();
+        assert!(alert && end.result.blocked);
+        assert_eq!(end.result.passed, Some(19));
+        assert_eq!(end.run, start.run);
+        assert!(end.output.len() <= OUTPUT);
+    }
+
+    #[test]
+    fn unchanged_binary_is_not_read_repeatedly_and_can_be_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tests.log");
+        let mut watch = Watch::default();
+        let config = source(dir.path());
+        fs::write(&path, [0; 1024]).unwrap();
+        assert_eq!(watch.sample(&config).unwrap().0.result.phase, Phase::Error);
+        assert!(read_log(dir.path(), "tests.log", &mut watch)
+            .unwrap()
+            .is_none());
+        fs::write(&path, "Tests: 2 passed").unwrap();
+        assert_eq!(watch.sample(&config).unwrap().0.result.phase, Phase::Passed);
     }
 
     #[test]

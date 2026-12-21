@@ -7,7 +7,10 @@ import { relaunch } from '@tauri-apps/plugin-process'
 export function startCommands(resume?: string[] | null) {
   const ids = resume && new Set(resume)
   sessions.forEach((s, id) => {
-    if (ids ? ids.has(id) : s.command.autoStart) void s.start()
+    if (!(ids ? ids.has(id) : s.command.autoStart)) return
+    // An installer can fail before a slow PTY has finished shutting down.
+    if (s.phase === 'Stopping') s.stop(true)
+    else void s.start()
   })
 }
 

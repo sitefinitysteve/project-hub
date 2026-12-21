@@ -343,6 +343,7 @@ export class Session {
       return
     }
     this.restartRequested = restart
+    if (this.phase === 'Stopping') return
     this.phase = 'Stopping'
     void invoke('stop', { id: this.command.id }).catch(this.report)
   }

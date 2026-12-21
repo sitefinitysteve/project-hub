@@ -50,6 +50,7 @@ pub(super) fn plain(bytes: &[u8]) -> String {
         .replace('\r', "\n")
 }
 
+#[cfg(test)]
 pub(super) fn parse(text: &str, custom: Option<&Markers>) -> ResultSummary {
     parse_more(text, custom, ResultSummary::default(), 0)
 }
@@ -69,7 +70,7 @@ pub(super) fn parse_more(
             continue;
         }
         if let Some(markers) = custom {
-            if line.contains(&markers.start) {
+            if !markers.start.is_empty() && line.contains(&markers.start) {
                 run = ResultSummary {
                     phase: Running,
                     start: pos,
@@ -77,9 +78,9 @@ pub(super) fn parse_more(
                     ..Default::default()
                 };
             }
-            if line.contains(&markers.failed) {
+            if !markers.failed.is_empty() && line.contains(&markers.failed) {
                 run.phase = Failed;
-            } else if line.contains(&markers.passed) {
+            } else if !markers.passed.is_empty() && line.contains(&markers.passed) {
                 run.phase = Passed;
             }
             continue;
@@ -95,7 +96,9 @@ pub(super) fn parse_more(
             // The hook runs Vitest and PHP in a single commit attempt. Keep
             // one timer and dismissal while showing only the current suite.
             let next_stage = run.suite == "Vitest" && matches!(suite, "Scoped" | "Unit & feature");
-            let nested = matches!(run.suite, "Scoped" | "Unit & feature") && m.get(1).is_none();
+            let nested = matches!(run.suite, "Scoped" | "Unit & feature")
+                && (run.phase == Running || run.suite == "Scoped" && run.phase == Failed)
+                && m.get(1).is_none();
             if !nested && (run.phase != Running || !suite.is_empty() || line.starts_with("RERUN")) {
                 run = ResultSummary {
                     phase: Running,
