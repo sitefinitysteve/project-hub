@@ -154,7 +154,11 @@ Click **Changes** directly under a project in the sidebar to inspect diffs, stag
 
 ![Project Hub Changes view for Storefront showing staged and working tree diffs, review progress, per-file change bars, and the unified diff for src/shipping.ts](docs/images/changes.png)
 
-Inside **Changes**, switch the file column between **List** (flat list), **Changes by folder** (tree of changed paths, including deleted files), and **Explorer** (full project tree with ignored entries dimmed, where unchanged files open as previews and changed files open as diffs).
+To review one part of a project, select **Changes by folder** above the commit message. Each folder shows how many files changed beneath it, including deleted files. Here, four of the six staged files are in `src/components/checkout`.
+
+![Storefront’s Changes by folder view with four files under checkout, including the deleted ShippingNote.tsx, and the staged OrderSummary.tsx diff open](docs/images/changes-by-folder.png)
+
+Switch back to **List** for a flat list of changes, or choose **Explorer** to browse the full project tree. Explorer dims ignored entries, opens unchanged files as previews, and shows diffs for changed files.
 
 Switch diff layouts in the header between **Unified** (old and new lines stacked in one column), **Split** (old and new versions aligned side by side), and **Full File** (the whole file opened at the first edit with a clickable, draggable overview bar on the right). In **Unified** or **Split**, click the layers button (**Review all changes**) to scroll through all diffs together, and click any filename to return to a single file.
 
