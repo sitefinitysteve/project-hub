@@ -1,7 +1,15 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { check, Update } from '@tauri-apps/plugin-updater'
 import { relaunch } from '@tauri-apps/plugin-process'
-import { createUpdates } from './updates'
+import { invoke } from '@tauri-apps/api/core'
+import { createUpdates, startCommands } from './updates'
+import { sessions, Session } from './sessions'
+import { newCommand } from './model'
+
+vi.mock('@tauri-apps/api/core', async (actual) => ({
+  ...(await actual<typeof import('@tauri-apps/api/core')>()),
+  invoke: vi.fn(async () => null),
+}))
 
 vi.mock('@tauri-apps/plugin-updater', { spy: true })
 vi.mock('@tauri-apps/plugin-process', () => ({ relaunch: vi.fn() }))
@@ -11,6 +19,7 @@ const approve = vi.fn(async () => true)
 
 beforeEach(() => {
   vi.clearAllMocks()
+  sessions.clear()
 })
 
 async function withUpdate() {
@@ -81,4 +90,60 @@ it('asks for a manual restart if relaunch fails after installation', async () =>
   await installUpdate(approve, stop)
   expect(state.status).toContain('reopen')
   expect(state.installed).toBe(true)
+})
+
+function session(id: string, phase: Session['phase'], autoStart = false) {
+  const command = { ...newCommand(), id, autoStart }
+  const item = new Session(
+    { id: 'p' + id, path: '/tmp/' + id, commands: [command] },
+    command,
+    vi.fn(),
+  )
+  item.phase = phase
+  vi.spyOn(item, 'start').mockResolvedValue(undefined)
+  sessions.set(id, item)
+  return item
+}
+
+it('persists only active commands after verification and before shutdown, across projects', async () => {
+  const { update, installUpdate } = await withUpdate()
+  const manual = session('manual', 'Running')
+  const waiting = session('waiting', 'Waiting')
+  const restarting = session('restarting', 'Restarting')
+  const stopped = session('stopped', 'Stopped', true)
+  const stopping = session('stopping', 'Stopping')
+  const finished = session('finished', 'Exited')
+  await installUpdate(approve, stop)
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('save_update_session', {
+    version: update.version,
+    commands: ['manual', 'waiting', 'restarting'],
+  })
+  expect(update.download).toHaveBeenCalledBefore(vi.mocked(invoke))
+  expect(invoke).toHaveBeenCalledBefore(stop)
+  startCommands(['manual', 'waiting', 'restarting', 'removed'])
+  for (const item of [manual, waiting, restarting]) expect(item.start).toHaveBeenCalledOnce()
+  for (const item of [stopped, stopping, finished]) expect(item.start).not.toHaveBeenCalled()
+  startCommands([])
+  expect(stopped.start).not.toHaveBeenCalled()
+  startCommands(null)
+  expect(stopped.start).toHaveBeenCalledOnce()
+  expect(manual.start).toHaveBeenCalledOnce()
+})
+
+it('leaves commands running when the handoff cannot be written', async () => {
+  const { update, installUpdate } = await withUpdate()
+  vi.mocked(invoke).mockRejectedValueOnce('out of space')
+  await installUpdate(approve, stop)
+  expect(stop).not.toHaveBeenCalled()
+  expect(update.install).not.toHaveBeenCalled()
+})
+
+it('discards the handoff and restarts stopped commands if installation fails', async () => {
+  const { update, installUpdate } = await withUpdate()
+  const item = session('manual', 'Running')
+  vi.mocked(update.install).mockRejectedValueOnce('install failed')
+  await installUpdate(approve, stop)
+  expect(invoke).toHaveBeenLastCalledWith('take_update_session')
+  expect(item.start).toHaveBeenCalledOnce()
+  expect(relaunch).not.toHaveBeenCalled()
 })

@@ -46,7 +46,7 @@ Install Git and the runtimes or CLIs your commands invoke on the same operating 
 <details>
 <summary><strong>Automatic and manual updates</strong></summary>
 
-Project Hub checks GitHub for newer releases at launch and every six hours. When an update is ready, a circled up arrow appears at the bottom right of the sidebar. Click it to verify the download, install the update, and restart. If commands are still running, Project Hub asks before stopping them.
+Project Hub checks GitHub for newer releases at launch and every six hours. When an update is ready, a circled up arrow appears at the bottom right of the sidebar. Click it to verify the download, install the update, and restart. If commands are still running, Project Hub asks before stopping them. Starting with updates launched from 1.0.3, Project Hub starts those commands again in fresh terminals, including ones you started manually. Commands you stopped stay stopped for that restart. Normal launches still use **Auto-start**.
 
 To check manually, open **Project Hub → Check for Updates…** on macOS or **Settings → Check for Updates…** on Windows. **About Project Hub** lives in the same menu. If your current copy predates the built-in updater, install the latest release once from the table above.
 
@@ -91,6 +91,15 @@ To jump straight into your editor or file manager, open the project menu and cho
 **If a process needs a restart to pick up changes**, give Project Hub a file pattern. For the queue worker above, stop the command, right-click it, choose **Edit Command…**, enter `app/**/*.php` under **File watching**, and click **Add**. Save the command and start it again.
 
 Patterns start from the command's working directory and skip `.git`. When a matching file changes, Project Hub waits briefly for saves to settle and restarts the running process. Keep compiled output folders out of your watch patterns so a build does not trigger another restart loop.
+
+### Monitor test results
+
+If a Git hook or test runner writes to a text log, open the project’s **… → Test Monitor…** and choose the log with **Browse…** or enter a project-relative path. Choose **Start monitoring**. Project Hub reads the log while the app is open, even when minimized. You can run the tests from another terminal or editor.
+
+- **Tests** appears under **Changes**. Click it for recent output and the latest result. A green command dot means the command is running. Check **Tests** for the test outcome.
+- Click **×** to dismiss the current run. The next run appears automatically. Choose **… → Show Tests** to restore a hidden row, or enable **Only show running or failed tests** to hide passes.
+- **Auto-detect** recognizes common Pest, PHPUnit, Vitest and Jest summaries. The running indicator needs a recognizable start line. For other formats, choose **Custom messages** and enter a distinct, case-sensitive phrase for each state.
+- Desktop notifications default to **Failures**. Choose **All results** or **Off** in **Test Monitor…**. Existing results load silently. **Stop monitoring** leaves the log and test runner alone.
 
 ### Startup order, health checks, and auto-restart
 

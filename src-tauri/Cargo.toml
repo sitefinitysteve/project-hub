@@ -1,6 +1,6 @@
 [package]
 name = "project-hub"
-version = "1.0.2"
+version = "1.0.3"
 description = "Run local project commands and review Git changes in one window"
 authors = ["Steve McNiven-Scott"]
 license = "MIT"
@@ -36,6 +36,8 @@ rmcp = { version = "3", default-features = false, features = ["server", "macros"
 schemars = "1"
 rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 serde_json_lenient = "0.2.4"
+tauri-plugin-notification = "2"
+regex = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

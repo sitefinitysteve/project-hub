@@ -18,6 +18,7 @@ export interface Project {
   path: string
   alias?: string | null
   iconPath?: string | null
+  testMonitor?: import('./testMonitor').TestSettings | null
   editorApp?: string | null
   fileManagerApp?: string | null
   commands: CommandSpec[]

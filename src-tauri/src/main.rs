@@ -6,6 +6,8 @@ mod explorer;
 mod git;
 mod open_in;
 mod terminal;
+mod test_monitor;
+mod update_session;
 mod workspace;
 use tauri::Manager;
 use tauri_plugin_opener::OpenerExt;
@@ -22,8 +24,10 @@ fn main() {
     tauri::Builder::default()
         .manage(agents::Bridge::default())
         .manage(builds::Monitor::default())
+        .manage(test_monitor::Monitor::default())
         .manage(terminal::Sessions::default())
         .manage(workspace::ProjectCache::default())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
@@ -31,11 +35,14 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             agents::agent_bridge,
             builds::watch_builds,
+            test_monitor::watch_tests,
             builds::clean_build,
             builds::clean_dependencies,
             agents::agent_reply,
             agents::agent_path,
             agents::health_check,
+            update_session::save_update_session,
+            update_session::take_update_session,
             workspace::load,
             workspace::save,
             backup::import_configuration,

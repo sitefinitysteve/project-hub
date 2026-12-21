@@ -10,11 +10,12 @@ import { flushSync } from 'react-dom'
 import { basename, title, type CommandSpec, type Project, type Manifest } from './model'
 import { exportConfiguration, importConfiguration, minSidebar, maxSidebar } from './configuration'
 import { sessions, Session } from './sessions'
-import { createUpdates } from './updates'
+import { createUpdates, startCommands } from './updates'
 import { reordered } from './projectOrder'
 import { createSidebarChanges } from './useSidebarChanges'
 import { loadCollapsedProjects } from './useCollapsedProjects'
 import { PaneLayout } from './panes'
+import { createTestMonitor } from './testMonitor'
 import { createBuilds } from './builds'
 import { accessKey, configureBridge } from './agents'
 
@@ -63,6 +64,7 @@ export function createWorkspace() {
     { projects: observable },
     { deep: false },
   )
+  const tests = createTestMonitor(() => state.projects, report)
   const builds = createBuilds(
     () => state.projects,
     report,
@@ -83,6 +85,7 @@ export function createWorkspace() {
       state.about ||
       builds.state.selectedId ||
       state.agentsOpen ||
+      tests.dialog.id ||
       state.contextId ||
       updates.state.installing,
   )
@@ -338,6 +341,11 @@ export function createWorkspace() {
         }
       }
     Object.assign(p, patch)
+    if ('testMonitor' in patch) {
+      tests.dialog.id = ''
+      if (patch.testMonitor) collapsed.delete(p.id)
+      return
+    }
     setup(p)
     state.filter = ''
     if (changed) select(p, changed.id)
@@ -410,7 +418,7 @@ export function createWorkspace() {
       project: p,
       command: c,
       x: Math.min(e.clientX, innerWidth - 260),
-      y: Math.min(e.clientY, innerHeight - (c ? 270 : 410)),
+      y: Math.min(e.clientY, innerHeight - (c ? 270 : 470)),
     }
   }
   async function run(id = state.selected, restart = false) {
@@ -479,6 +487,7 @@ export function createWorkspace() {
       state.menu = undefined
       state.about = false
       state.agentsOpen = false
+      tests.dialog.id = ''
       state.contextId = ''
       if (state.editor) nextImport()
       return
@@ -527,8 +536,8 @@ export function createWorkspace() {
       async () =>
         !running.get().length ||
         confirm(
-          'Project Hub will stop all running commands and restart after the download finishes.',
-          { title: 'Update Project Hub', okLabel: 'Stop and Update' },
+          'Project Hub will stop running commands after the download and start them again after the update. Each command starts in a fresh terminal.',
+          { title: 'Update Project Hub', okLabel: 'Update and Restart' },
         ),
       stopCommands,
     )
@@ -561,6 +570,7 @@ export function createWorkspace() {
     const events = new AbortController()
     const stopBuilds = builds.watchBuilds()
     const stopSidebar = sidebar.start()
+    const stopTests = tests.start()
     const cleanup: (() => void)[] = []
     let updateTimer: number | undefined
     void getVersion()
@@ -691,14 +701,17 @@ export function createWorkspace() {
         if (events.signal.aborted) return
         if (!loadedResult.ok) throw loadedResult.error
         const saved = loadedResult.value
+        const resume = await invoke<string[] | null>('take_update_session').catch((error) => {
+          report('Could not restore commands after update. ' + String(error))
+          return null
+        })
+        if (events.signal.aborted) return
         runInAction(() => {
           showProjects(saved)
           state.loaded = true
         })
 
-        sessions.forEach((s) => {
-          if (s.command.autoStart) void s.start()
-        })
+        startCommands(resume)
         await connectAgents()
       } catch (e) {
         state.loaded = false
@@ -710,6 +723,7 @@ export function createWorkspace() {
       events.abort()
       stopBuilds()
       stopSidebar()
+      stopTests()
       clearTimeout(timer)
       window.clearInterval(updateTimer)
       for (const off of cleanup) off()
@@ -721,6 +735,11 @@ export function createWorkspace() {
     state,
     updates,
     builds,
+    tests,
+    showTests(p: Project) {
+      collapsed.delete(p.id)
+      tests.setVisible(p.id, true)
+    },
     sidebar,
     projectView,
     reorderDone,

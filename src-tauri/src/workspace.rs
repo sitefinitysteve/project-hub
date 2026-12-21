@@ -24,6 +24,8 @@ pub struct Project {
     pub editor_app: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_manager_app: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub test_monitor: Option<crate::test_monitor::Settings>,
     pub commands: Vec<Command>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]

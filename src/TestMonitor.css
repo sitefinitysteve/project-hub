@@ -1,0 +1,133 @@
+.test-running,
+.test-incomplete {
+  --result: #f4bd68;
+}
+.test-failed,
+.test-error {
+  --result: #ff838b;
+}
+.test-passed {
+  --result: var(--mint);
+}
+.test-icon,
+.test-result,
+.test-summary strong,
+.blocked {
+  color: var(--result, var(--muted));
+}
+.test-indicator {
+  display: inline-flex;
+}
+.test-row {
+  color: var(--muted);
+  container-type: inline-size;
+}
+.test-row.sub > button:first-child {
+  padding: 0;
+  gap: 7px;
+}
+.test-row .test-icon {
+  margin-right: 2px;
+}
+.test-result,
+.elapsed,
+.passed-count,
+.blocked {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.test-result,
+.blocked {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  font-weight: 600;
+  font-size: 11px;
+  line-height: 16px;
+}
+.passed-count {
+  color: var(--mint);
+}
+.dismiss-test {
+  opacity: 0;
+  padding: 5px;
+  transition: opacity 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.dismiss-test svg {
+  width: 13px;
+}
+.test-row:hover .dismiss-test,
+.test-row:focus-within .dismiss-test {
+  opacity: 1;
+}
+@container (max-width: 234px) {
+  .test-row .passed-count {
+    display: none;
+  }
+}
+@container (max-width: 174px) {
+  .test-row .elapsed {
+    display: none;
+  }
+  .test-row.sub > button:first-child {
+    gap: 4px;
+  }
+  .test-result {
+    padding-inline: 4px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .test-icon.test-running {
+    animation: test-spin 1s linear infinite;
+  }
+}
+@keyframes test-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.test-path {
+  margin: 7px 0;
+}
+.test-path input {
+  font-size: 12px;
+}
+.test-markers {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.test-markers input {
+  width: 76%;
+}
+.test-details.modal {
+  width: min(780px, 92vw);
+}
+.test-summary {
+  padding: 14px 22px;
+}
+.test-row .test-icon,
+.test-summary .test-icon {
+  stroke-width: 2;
+}
+.test-log {
+  margin: 0 20px 16px;
+  padding: 14px;
+  border-radius: 8px;
+  background: #101216;
+  border: 1px solid var(--edge);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.6;
+  height: min(48vh, 420px);
+  user-select: text;
+  overflow: auto;
+}
+.test-empty {
+  min-height: 140px;
+}
+.formbody small[role='alert'] {
+  color: #ff838b;
+}

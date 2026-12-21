@@ -99,6 +99,9 @@ export class Session {
   private started = 0
   private observer?: ResizeObserver
   private host?: HTMLElement
+  get resumeAfterUpdate() {
+    return this.active && (this.phase !== 'Stopping' || this.restartRequested)
+  }
   get active() {
     return ['Waiting', 'Starting', 'Running', 'Stopping', 'Restarting'].includes(this.phase)
   }

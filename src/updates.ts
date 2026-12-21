@@ -1,6 +1,15 @@
+import { invoke } from '@tauri-apps/api/core'
+import { sessions } from './sessions'
 import { observable } from 'mobx'
 import { check, type Update } from '@tauri-apps/plugin-updater'
 import { relaunch } from '@tauri-apps/plugin-process'
+
+export function startCommands(resume?: string[] | null) {
+  const ids = resume && new Set(resume)
+  sessions.forEach((s, id) => {
+    if (ids ? ids.has(id) : s.command.autoStart) void s.start()
+  })
+}
 
 export function createUpdates() {
   const state = observable(
@@ -35,6 +44,7 @@ export function createUpdates() {
   async function installUpdate(approve: () => Promise<boolean>, stopCommands: () => Promise<void>) {
     const update = state.available
     if (!update || state.checking || state.installing) return
+    let resume: string[] | undefined
     state.installing = true
     try {
       if (!(await approve())) return
@@ -53,6 +63,11 @@ export function createUpdates() {
       )
       // Tauri has verified the download. Windows exits directly from install().
       state.status = 'Installing update…'
+      const commands = Array.from(sessions.values())
+        .filter((s) => s.resumeAfterUpdate)
+        .map((s) => s.command.id)
+      await invoke('save_update_session', { version: update.version, commands })
+      resume = commands
       await stopCommands()
       await update.install()
       state.installed = true
@@ -63,7 +78,13 @@ export function createUpdates() {
       state.status = state.installed
         ? 'Update installed. Quit and reopen Project Hub to finish.'
         : 'Couldn’t install the update. Try again or download the installer from GitHub.'
-      if (!state.installed) state.available = null
+      if (!state.installed) {
+        state.available = null
+        if (resume) {
+          await invoke('take_update_session').catch(() => {})
+          startCommands(resume)
+        }
+      }
     } finally {
       state.installing = false
       if (!state.available) await update.close()

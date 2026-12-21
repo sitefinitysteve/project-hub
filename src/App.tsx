@@ -3,6 +3,8 @@ import { observer } from 'mobx-react-lite'
 import { Fragment } from 'react'
 import {
   HardDrive,
+  FlaskConical,
+  Eye,
   Copy,
   ChevronRight,
   ChevronDown,
@@ -42,10 +44,12 @@ import { allProjectsSize, sidebarSizeLabel } from './builds'
 import { lazy, useEffect, useState, Suspense } from 'react'
 import { createWorkspace, windows, mod, updatesEnabled } from './workspace'
 import SidebarChanges from './SidebarChanges'
+import { TestRow, TestIndicator } from './TestRow'
 
 import CommandPane from './CommandPane'
 
 import logo from '../src-tauri/icons/128x128@2x.png'
+const TestDialog = lazy(() => import('./TestDialog'))
 const Changes = lazy(() => import('./Changes'))
 const Explorer = lazy(() => import('./ExplorerPane'))
 const Editor = lazy(() => import('./Editor'))
@@ -204,6 +208,7 @@ export default observer(function App() {
     state,
     updates,
     builds,
+    tests,
     sidebar,
     projectView,
     reorderDone,
@@ -253,6 +258,7 @@ export default observer(function App() {
   const { checkForUpdates } = updates
   const { usage, refresh: refreshBuilds } = builds
   const { selectedId: buildId, refreshing: refreshingBuilds } = builds.state
+  const testProject = projects.find((p) => p.id === tests.dialog.id)
   const buildProject = projects.find((p) => p.id === buildId)
   const { summaries, updateSummary, refreshPath, prefetch, schedulePrefetch, cancelPrefetch } =
     sidebar
@@ -280,7 +286,7 @@ export default observer(function App() {
       style={{ '--sidebar': sidebarSize + 'px' } as React.CSSProperties}
       className={clsx('app', { dragging })}
     >
-      <aside inert={about} className="sidebar">
+      <aside inert={about || !!testProject} className="sidebar">
         <div data-tauri-drag-region="" className="brand">
           Project Hub
         </div>
@@ -363,6 +369,7 @@ export default observer(function App() {
                     <Folder color={colors[i % 5]} fill={colors[i % 5]} />
                   )}
                   <b className="ellipsis">{title(p)}</b>
+                  {!expanded && !reordering && <TestIndicator project={p} tests={tests} />}
                   {!expanded && activeProjects.has(p.id) ? (
                     <i role="img" aria-label="Active command" className="dot Running" />
                   ) : null}
@@ -400,6 +407,7 @@ export default observer(function App() {
                     chosen={selected === p.id && !exploring}
                     onSelect={select}
                   />
+                  <TestRow project={p} tests={tests} />
                   {!p.commands.length ? (
                     <button
                       onClick={() => {
@@ -468,7 +476,7 @@ export default observer(function App() {
         </footer>
       </aside>
       <div onPointerDown={resizeSidebar} className="divider" />
-      <main inert={about || installing}>
+      <main inert={about || installing || !!testProject}>
         <Suspense fallback={<div className="empty">Loading…</div>}>
           {project && command && layout ? (
             <div className={clsx('panes', { split: layout.panes.length > 1 })}>
@@ -608,6 +616,16 @@ export default observer(function App() {
                 <Download />
                 Import Scripts…
               </button>
+              {tests.runs.has(menu.project.id) && !tests.visible(menu.project) && (
+                <button onClick={() => workspace.showTests(menu.project)}>
+                  <Eye />
+                  Show Tests
+                </button>
+              )}
+              <button onClick={() => tests.open(menu.project, true)}>
+                <FlaskConical />
+                Test Monitor…
+              </button>
               <hr />
               <button
                 onClick={() => {
@@ -663,6 +681,15 @@ export default observer(function App() {
         </div>
       ) : null}
       <Suspense fallback={null}>
+        {testProject && (
+          <div className="overlay">
+            <TestDialog
+              project={testProject}
+              tests={tests}
+              onSave={(testMonitor) => update(testProject, { testMonitor })}
+            />
+          </div>
+        )}
         {buildProject && usage.has(buildId) ? (
           <BuildStorage
             refreshing={refreshingBuilds}

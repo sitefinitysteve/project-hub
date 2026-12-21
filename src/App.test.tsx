@@ -179,3 +179,77 @@ it('shows live project size even when the project has no Rust builds', async () 
   expect(screen.getByText('No matches')).toBeTruthy()
   expect(screen.getByText('All Projects').parentElement?.textContent).toContain('3 MB')
 })
+
+it('monitors a project log independently of commands, hides one run and restores it from the menu', async () => {
+  render(<App />)
+  await screen.findByText('Ready to run')
+  const menu = () => fireEvent.click(screen.getByTitle('Project options'))
+  menu()
+  click('Test Monitor…')
+  const input = await screen.findByLabelText('Test log')
+  fireEvent.change(input, { target: { value: '../private.log' } })
+  expect(screen.getByRole('button', { name: 'Start monitoring' })).toHaveProperty('disabled', true)
+  fireEvent.change(input, { target: { value: 'logs/checks.log' } })
+  fireEvent.click(screen.getByRole('switch'))
+  click('Start monitoring')
+  await waitFor(() =>
+    expect(ipc).toHaveBeenCalledWith(
+      'watch_tests',
+      expect.objectContaining({
+        projects: [
+          {
+            id: 'app',
+            name: 'demo',
+            root: '/tmp/demo',
+            settings: { path: 'logs/checks.log', onlyActive: true, notifications: 'failures' },
+          },
+        ],
+      }),
+    ),
+  )
+  const watch = ipc.mock.calls.find(([cmd]) => cmd === 'watch_tests')!
+  const { channel } = watch[1] as { channel: Channel<import('./testMonitor').TestRun> }
+  const send = (phase: 'running' | 'failed' | 'passed', run: number) =>
+    act(() =>
+      channel.onmessage({
+        project: 'app',
+        run,
+        modified: run,
+        phase,
+        suite: 'Unit & feature',
+        passed: 5744,
+        failed: phase === 'failed' ? 1 : 0,
+        blocked: phase === 'failed',
+        duration: null,
+        output: 'Assertion in CheckoutTest.php:103',
+      }),
+    )
+  send('running', 1)
+  expect(screen.getByText('Running')).toBeTruthy()
+  send('failed', 1)
+  click(/Tests.*1 failed/)
+  await screen.findByText('Commit blocked')
+  expect(screen.getByText('Assertion in CheckoutTest.php:103')).toBeTruthy()
+  click('Done')
+  fireEvent.click(screen.getByTitle('Hide this test run'))
+  send('failed', 1)
+  expect(screen.queryByText('1 failed')).toBeNull()
+  menu()
+  click('Show Tests')
+  expect(screen.getByText('1 failed')).toBeTruthy()
+  fireEvent.click(screen.getByTitle('Hide this test run'))
+  send('running', 2)
+  expect(screen.getByText('Running')).toBeTruthy()
+  send('passed', 2)
+  expect(screen.queryByTitle('Hide this test run')).toBeNull()
+  menu()
+  click('Show Tests')
+  expect(screen.getByText(/5.744 passed/)).toBeTruthy()
+  menu()
+  click('Test Monitor…')
+  click('Stop monitoring')
+  await waitFor(() => expect(screen.queryByTitle('Hide this test run')).toBeNull())
+  send('failed', 3)
+  expect(screen.queryByText('1 failed')).toBeNull()
+  expect(ipc.mock.calls.some(([cmd]) => cmd === 'start')).toBe(false)
+})
