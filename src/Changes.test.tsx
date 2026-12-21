@@ -16,6 +16,7 @@ const ipc = vi.mocked(invoke)
 const target = { remote: 'origin', publish: false }
 let project: Project
 let status: string
+let image: string | undefined
 let commitError: string
 let pushError: string
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name })
@@ -29,6 +30,7 @@ beforeEach(() => {
   project = { id: 'test', path: '/tmp/' + crypto.randomUUID(), commands: [] }
   status = '## main...origin/main\0MM README.md\0'
   commitError = pushError = ''
+  image = undefined
   ipc.mockImplementation(async (cmd, args) => {
     switch (cmd) {
       case 'status':
@@ -50,7 +52,12 @@ beforeEach(() => {
       case 'line_stats':
         return {}
       case 'diff':
-        return { text: '', compact: false, truncated: false }
+        return {
+          text: '',
+          compact: false,
+          truncated: false,
+          images: image && { Ok: { before: 'data:image/png;base64,QQ==', after: image } },
+        }
       case 'markdown':
         return '# Preview title'
       case 'push_target':
@@ -299,4 +306,22 @@ it('navigates and marks reviews without intercepting typing or staging changes',
   expect(
     ipc.mock.calls.some(([cmd]) => ['toggle', 'toggle_hunk', 'stage_all', 'commit'].includes(cmd)),
   ).toBe(false)
+})
+
+it('keeps image controls independent of the text mode and refreshes both previews and controls', async () => {
+  status = '## main\0 M photo.png\0 M notes.txt\0'
+  localStorage.setItem('view', 'Split')
+  image = 'data:image/png;base64,Qg=='
+  show()
+  await screen.findByRole('slider', { name: /divider/ })
+  expect(screen.queryByRole('button', { name: 'Split' })).toBeNull()
+  fireEvent.click(button('Fade'))
+  image = 'data:image/png;base64,Qw=='
+  fireEvent.click(screen.getByTitle('Refresh changes'))
+  await waitFor(() => expect(screen.getByAltText<HTMLImageElement>(/After/).src).toBe(image))
+  expect(button('Fade').getAttribute('aria-pressed')).toBe('true')
+  image = undefined
+  fireEvent.keyDown(document, { key: 'j' })
+  await screen.findByText('No text differences.')
+  expect(button('Split').getAttribute('aria-pressed')).toBe('true')
 })

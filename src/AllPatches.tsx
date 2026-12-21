@@ -47,7 +47,7 @@ function Section({
     const el = section.current!
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (!entry.isIntersecting && el.querySelector('diffs-container, .plain'))
+        if (!entry.isIntersecting && el.querySelector('diffs-container, .plain, .image-diff'))
           el.style.height = entry.boundingClientRect.height + 'px'
         setNear(entry.isIntersecting)
       },

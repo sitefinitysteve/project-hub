@@ -181,6 +181,8 @@ export function createReview(
         if (
           n === previewSeq &&
           (state.patch?.text !== next.text ||
+            state.patch.images ||
+            next.images ||
             state.patch.compact !== next.compact ||
             state.patch.truncated !== next.truncated)
         )

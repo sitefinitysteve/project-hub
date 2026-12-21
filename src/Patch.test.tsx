@@ -106,3 +106,57 @@ it('shows a note and hunk control on the same line and hides the note after the 
   expect(screen.queryByText('Check the value')).toBeNull()
   expect(book.notes.size).toBe(1)
 })
+
+const photo = { ...file, path: 'photo.png', key: '-photo.png' }
+const before = 'data:image/png;base64,QQ=='
+const after = 'data:image/png;base64,Qg=='
+const binary = { ...patch, text: 'Binary files a/photo.png and b/photo.png differ' }
+const comparison = { ...binary, images: { Ok: { before, after } } }
+
+it('swipes, fades, and lays out both versions without changing the text diff mode', () => {
+  render(<Patch {...props} file={photo} patch={comparison} />)
+  expect(screen.getByAltText<HTMLImageElement>(/Before/).src).toBe(before)
+  expect(screen.getByAltText<HTMLImageElement>(/After/).src).toBe(after)
+  expect(screen.queryByText(binary.text)).toBeNull()
+  fireEvent.input(screen.getByRole('slider', { name: /divider/ }), { target: { value: '67' } })
+  expect(screen.getByAltText(/After/).style.clipPath).toContain('67%')
+  fireEvent.click(screen.getByRole('button', { name: 'Fade' }))
+  fireEvent.input(screen.getByRole('slider', { name: /opacity/ }), { target: { value: '20' } })
+  expect(screen.getByAltText(/After/).style.opacity).toBe('0.2')
+  expect(screen.getByAltText(/After/).style.clipPath).toBe('')
+  fireEvent.click(screen.getByRole('button', { name: 'Side by side' }))
+  expect(screen.queryByRole('slider')).toBeNull()
+  expect(screen.getAllByRole('img')).toHaveLength(2)
+  expect(screen.getByAltText(/After/).style.opacity).toBe('')
+})
+
+it.each([
+  { before: null, after, label: /After/ },
+  { before, after: null, label: /Before/ },
+])('shows only the available $label image in review all', ({ before, after, label }) => {
+  const images = { Ok: { before, after } }
+  render(<Patch {...props} embedded file={photo} patch={{ ...binary, images }} />)
+  expect(screen.getByRole('img', { name: label })).toBeTruthy()
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(screen.queryByRole('slider')).toBeNull()
+})
+
+it('preserves the Git summary if an image cannot load or exceeds the limit', () => {
+  const view = render(<Patch {...props} file={photo} patch={comparison} />)
+  fireEvent.error(screen.getByAltText(/After/))
+  expect(screen.getByText(binary.text)).toBeTruthy()
+  const images = { Err: 'File exceeds the 512 KiB preview limit.' }
+  view.rerender(<Patch {...props} file={photo} patch={{ ...binary, images }} />)
+  expect(screen.getByText(/512 KiB/)).toBeTruthy()
+  expect(screen.getByText(binary.text)).toBeTruthy()
+})
+
+it('keeps the source diff and hunk actions available for text images', () => {
+  const svg = { ...file, path: 'example.svg', key: '-example.svg' }
+  render(<Patch {...props} file={svg} patch={{ ...patch, images: comparison.images }} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Source' }))
+  fireEvent.click(screen.getByText('Stage hunk 1'))
+  expect(onHunk).toHaveBeenCalledWith(svg, patch.text, 0)
+  fireEvent.click(screen.getByRole('button', { name: 'Swipe' }))
+  expect(screen.getByRole('slider')).toBeTruthy()
+})

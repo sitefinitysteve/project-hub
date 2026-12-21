@@ -13,9 +13,15 @@ import {
 } from '@pierre/diffs/react'
 import { useMemo, useEffect, useRef, useState } from 'react'
 import type { Change } from './model'
+import ImageDiff, { type Images } from './ImageDiff'
 import './Patch.css'
 
-export type Preview = { text: string; truncated: boolean; compact: boolean }
+export type Preview = {
+  text: string
+  truncated: boolean
+  compact: boolean
+  images?: { Ok: Images } | { Err: string }
+}
 export type PatchActions = {
   book?: ReviewBook
   busy: boolean
@@ -145,8 +151,11 @@ export default observer(function Patch({
       )}
     />
   ))
-  return (
+  const diff = (
     <>
+      {patch.images && 'Err' in patch.images && (
+        <div className="notice">Image preview unavailable. {patch.images.Err}</div>
+      )}
       {patch.compact && (
         <div className="notice">This file exceeds 512 KiB. Showing changed sections.</div>
       )}
@@ -170,6 +179,12 @@ export default observer(function Patch({
         </div>
       )}
     </>
+  )
+  if (!patch.images || 'Err' in patch.images) return diff
+  return (
+    <ImageDiff key={file.status} images={patch.images.Ok} path={file.path} hasSource={!!files}>
+      {diff}
+    </ImageDiff>
   )
 })
 

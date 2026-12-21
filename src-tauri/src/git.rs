@@ -232,6 +232,14 @@ pub struct Preview {
     text: String,
     truncated: bool,
     compact: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    images: Option<Result<Images, String>>,
+}
+
+#[derive(Serialize)]
+struct Images {
+    before: Option<String>,
+    after: Option<String>,
 }
 
 fn preview(root: &Path, file: &File, full: bool) -> Result<Preview, String> {
@@ -267,6 +275,9 @@ fn preview(root: &Path, file: &File, full: bool) -> Result<Preview, String> {
         text,
         truncated,
         compact: false,
+        images: image_mime(&file.path)
+            .filter(|_| matches!(file.status.as_str(), "U" | "A" | "D" | "M" | "R" | "C"))
+            .map(|_| image_diff(root, file)),
     })
 }
 #[tauri::command]
@@ -275,9 +286,44 @@ pub async fn diff(root: PathBuf, file: File, full: bool) -> Result<Preview, Stri
         .await
         .map_err(|e| e.to_string())?
 }
-// Deleted files have only a before version. All other previews use the after version.
-fn document(root: &Path, file: &File, image: Option<&str>) -> Result<String, String> {
-    let path = image.unwrap_or(&file.path);
+
+fn extension(path: &str) -> String {
+    Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+fn image_mime(path: &str) -> Option<&'static str> {
+    match extension(path).as_str() {
+        "png" => Some("png"),
+        "webp" => Some("webp"),
+        "gif" => Some("gif"),
+        "jpg" | "jpeg" => Some("jpeg"),
+        "svg" => Some("svg+xml"),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Version {
+    Head,
+    Index,
+    WorkingTree,
+}
+
+impl File {
+    fn versions(&self) -> (Version, Version) {
+        if self.staged {
+            (Version::Head, Version::Index)
+        } else {
+            (Version::Index, Version::WorkingTree)
+        }
+    }
+}
+
+fn preview_bytes(root: &Path, path: &str, version: Version) -> Result<Vec<u8>, String> {
     let relative = Path::new(path);
     if !relative
         .components()
@@ -285,51 +331,82 @@ fn document(root: &Path, file: &File, image: Option<&str>) -> Result<String, Str
     {
         return Err("Expected a path within the repository".into());
     }
-    let extension = relative
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let mime = match (image, extension.as_str()) {
-        (None, "md" | "markdown" | "mdown" | "mkd") => None,
-        (Some(_), "png" | "webp" | "gif") => Some(extension.as_str()),
-        (Some(_), "jpg" | "jpeg") => Some("jpeg"),
-        (Some(_), "svg") => Some("svg+xml"),
-        _ => return Err("Unsupported Markdown preview file".into()),
-    };
-    let deleted = file.status == "D";
-    let (bytes, truncated) = if file.staged || deleted {
-        let revision = if file.staged && deleted { "HEAD" } else { "" };
-        run_bytes(
-            root,
-            &["cat-file", "blob", &format!("{revision}:./{path}")],
-            true,
-        )?
-    } else {
-        let root = root.canonicalize().map_err(|e| e.to_string())?;
-        let target = root
-            .join(relative)
-            .canonicalize()
-            .map_err(|e| e.to_string())?;
-        if !target.starts_with(&root) || !target.is_file() {
-            return Err("Expected a file within the repository".into());
+    let (bytes, truncated) = match version {
+        Version::Head | Version::Index => {
+            let revision = if matches!(version, Version::Head) {
+                "HEAD"
+            } else {
+                ""
+            };
+            run_bytes(
+                root,
+                &["cat-file", "blob", &format!("{revision}:./{path}")],
+                true,
+            )?
         }
-        let mut buf = vec![];
-        std::fs::File::open(target)
-            .and_then(|f| f.take(PREVIEW_LIMIT + 1).read_to_end(&mut buf))
-            .map_err(|e| e.to_string())?;
-        let truncated = buf.len() > PREVIEW_LIMIT as usize;
-        (buf, truncated)
+        Version::WorkingTree => {
+            let root = root.canonicalize().map_err(|e| e.to_string())?;
+            let target = root
+                .join(relative)
+                .canonicalize()
+                .map_err(|e| e.to_string())?;
+            if !target.starts_with(&root) || !target.is_file() {
+                return Err("Expected a file within the repository".into());
+            }
+            let mut buf = vec![];
+            std::fs::File::open(target)
+                .and_then(|f| f.take(PREVIEW_LIMIT + 1).read_to_end(&mut buf))
+                .map_err(|e| e.to_string())?;
+            let truncated = buf.len() > PREVIEW_LIMIT as usize;
+            (buf, truncated)
+        }
     };
     if truncated {
-        return Err("File exceeds 512 KiB. Use Diff to review changed sections.".into());
+        return Err("File exceeds the 512 KiB preview limit.".into());
     }
-    if let Some(mime) = mime {
-        return Ok(format!(
-            "data:image/{mime};base64,{}",
-            STANDARD.encode(bytes)
-        ));
+    Ok(bytes)
+}
+
+fn image_url(root: &Path, path: &str, version: Version) -> Result<String, String> {
+    let mime = image_mime(path).ok_or("Unsupported image format.")?;
+    let bytes = preview_bytes(root, path, version)?;
+    Ok(format!(
+        "data:image/{mime};base64,{}",
+        STANDARD.encode(bytes)
+    ))
+}
+
+fn image_diff(root: &Path, file: &File) -> Result<Images, String> {
+    let (before, after) = file.versions();
+    let original = file.original.as_deref().unwrap_or(&file.path);
+    Ok(Images {
+        before: if matches!(file.status.as_str(), "U" | "A") {
+            None
+        } else {
+            Some(image_url(root, original, before)?)
+        },
+        after: if file.status == "D" {
+            None
+        } else {
+            Some(image_url(root, &file.path, after)?)
+        },
+    })
+}
+
+// Deleted files have only a before version. All other previews use the after version.
+fn document(root: &Path, file: &File, image: Option<&str>) -> Result<String, String> {
+    let (before, after) = file.versions();
+    let version = if file.status == "D" { before } else { after };
+    if let Some(path) = image {
+        return image_url(root, path, version);
     }
+    if !matches!(
+        extension(&file.path).as_str(),
+        "md" | "markdown" | "mdown" | "mkd"
+    ) {
+        return Err("Unsupported Markdown preview file".into());
+    }
+    let bytes = preview_bytes(root, &file.path, version)?;
     String::from_utf8(bytes).map_err(|_| "Markdown preview requires UTF-8 text.".into())
 }
 
@@ -422,6 +499,101 @@ mod tests {
         run(root, &["add", "--", &file.path], false).unwrap();
         file.staged = true;
         assert_eq!(document(root, &file, None).unwrap(), "# Original");
+    }
+
+    #[test]
+    fn image_diffs_follow_the_selected_git_versions_and_original_path() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let git = |args: &[&str]| run(root, args, false).unwrap();
+        git(&["init", "-q"]);
+        let mut file = File {
+            path: "--photo [1].PNG".into(),
+            original: None,
+            staged: false,
+            status: "U".into(),
+        };
+        let images = |file: &File| preview(root, file, false).unwrap().images.unwrap().unwrap();
+        let url = |data: &[u8]| Some(format!("data:image/png;base64,{}", STANDARD.encode(data)));
+        let old = b"\x89PNG\0original";
+        let staged = b"\x89PNG\0staged";
+        let working = b"\x89PNG\0working";
+        let path = root.join(&file.path);
+        std::fs::write(&path, old).unwrap();
+        let added = images(&file);
+        assert_eq!(added.before, None);
+        assert_eq!(added.after, url(old));
+        git(&["add", "--", &file.path]);
+        std::fs::write(&path, staged).unwrap();
+        file.staged = true;
+        file.status = "A".into();
+        assert_eq!(images(&file).after, url(old));
+        git(&[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "Initial",
+        ]);
+        git(&["add", "--", &file.path]);
+        std::fs::write(&path, working).unwrap();
+        file.status = "M".into();
+        let pair = images(&file);
+        assert_eq!(pair.before, url(old));
+        assert_eq!(pair.after, url(staged));
+        file.staged = false;
+        let pair = images(&file);
+        assert_eq!(pair.before, url(staged));
+        assert_eq!(pair.after, url(working));
+
+        std::fs::remove_file(&path).unwrap();
+        file.status = "D".into();
+        let deleted = images(&file);
+        assert_eq!(deleted.before, url(staged));
+        assert_eq!(deleted.after, None);
+        git(&["add", "--", &file.path]);
+        file.staged = true;
+        assert_eq!(images(&file).before, url(old));
+
+        file.original = Some(file.path);
+        file.path = "new.png".into();
+        file.status = "R".into();
+        std::fs::write(root.join(&file.path), old).unwrap();
+        git(&["add", "--", &file.path]);
+        let renamed = images(&file);
+        assert_eq!(renamed.before, url(old));
+        assert_eq!(renamed.after, url(old));
+    }
+
+    #[test]
+    fn image_previews_stay_in_the_repository_and_respect_the_limit() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        run(root, &["init", "-q"], false).unwrap();
+        let file = File {
+            path: "large.png".into(),
+            original: None,
+            staged: false,
+            status: "U".into(),
+        };
+        std::fs::write(root.join(&file.path), vec![0; PREVIEW_LIMIT as usize + 1]).unwrap();
+        let diff = preview(root, &file, false).unwrap();
+        assert!(diff.text.contains("Binary files"));
+        assert!(diff.images.unwrap().err().unwrap().contains("512 KiB"));
+        run(root, &["add", "--", &file.path], false).unwrap();
+        assert!(image_url(root, &file.path, Version::Index).is_err());
+        assert!(image_url(root, "../outside.png", Version::WorkingTree).is_err());
+        #[cfg(unix)]
+        {
+            let outside = tempfile::tempdir().unwrap();
+            std::fs::write(outside.path().join("image.png"), "outside").unwrap();
+            std::os::unix::fs::symlink(outside.path(), root.join("link")).unwrap();
+            assert!(image_url(root, "link/image.png", Version::WorkingTree).is_err());
+        }
     }
 
     #[test]

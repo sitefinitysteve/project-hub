@@ -72,7 +72,7 @@ export default observer(function Changes({
     branch,
     files,
     stats,
-    mode,
+    mode: savedMode,
     view,
     problem,
     ready,
@@ -118,6 +118,8 @@ export default observer(function Changes({
     }
   }
   const markdown = review.markdown.get()
+  const mode = reviewingAll && savedMode === 'Full File' ? 'Unified' : savedMode
+  const image = current && patch?.images && 'Ok' in patch.images && !patch.text.includes('\n@@ ')
   const reading = !!current && review.reading.get()
   const summary = useMemo(() => changeSummary(files, stats), [files, stats])
   const { stagedCount, untrackedCount, hasConflicts } = useMemo(() => {
@@ -179,7 +181,7 @@ export default observer(function Changes({
         ) : null}
         {!previewing &&
           !reading &&
-          (reviewingAll || (files.length > 1 && mode !== 'Full File')) && (
+          (reviewingAll || (files.length > 1 && (mode !== 'Full File' || image))) && (
             <button
               title="Review all changes"
               aria-label="Review all changes"
@@ -189,7 +191,7 @@ export default observer(function Changes({
               <Layers />
             </button>
           )}
-        {!previewing && !reading ? (
+        {!previewing && !reading && !image ? (
           <div className="segments">
             {diffModes.map((m, i) => (
               <button
@@ -428,7 +430,7 @@ export default observer(function Changes({
               ) : patch ? (
                 <Suspense fallback={<div className="empty">Loading diff…</div>}>
                   <Patch
-                    key={current.key + mode}
+                    key={current.key + (patch.images ? '' : mode)}
                     patch={patch}
                     navigation={navigation}
                     book={book}
