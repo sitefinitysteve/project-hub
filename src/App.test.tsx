@@ -365,3 +365,114 @@ it('automatically discovers a test log, shows its actual path and remembers when
   )
   expect(ipc.mock.calls.some(([cmd]) => cmd === 'start')).toBe(false)
 })
+
+function showWaitingRun() {
+  const { channel } = ipc.mock.calls.filter(([cmd]) => cmd === 'watch_tests').at(-1)![1] as {
+    channel: Channel<Partial<import('./testMonitor').TestRun>>
+  }
+  act(() =>
+    channel.onmessage({
+      project: 'app',
+      path: 'test.log',
+      phase: 'waiting',
+      run: 1,
+      modified: 1,
+    }),
+  )
+}
+const sidebarOrder = () =>
+  screen
+    .getAllByRole('button', { name: /^Reorder / })
+    .map((el) => el.getAttribute('aria-label')!.slice(8))
+
+it('keeps a hidden Tests row in its slot when commands move across it and back', async () => {
+  render(<App />)
+  await screen.findByText('Ready to run')
+  showWaitingRun()
+  fireEvent.click(screen.getByTitle('Hide this test run'))
+  const grip = screen.getByLabelText('Reorder Serve')
+  fireEvent.keyDown(grip, { key: 'ArrowUp', altKey: true })
+  await waitFor(() => expect(sidebarOrder()).toEqual(['Serve', 'Changes']))
+  fireEvent.keyDown(grip, { key: 'ArrowDown', altKey: true })
+  await waitFor(() => expect(sidebarOrder()).toEqual(['Changes', 'Serve']))
+  fireEvent.click(screen.getByTitle('Project options'))
+  click('Show Tests')
+  expect(sidebarOrder()).toEqual(['Changes', 'Tests', 'Serve'])
+})
+
+it('ignores a captured click after a horizontal drag but accepts the next regular click', async () => {
+  render(<App />)
+  await screen.findByText('Ready to run')
+  const changes = screen.getByRole('button', { name: 'Changes' })
+  changes.setPointerCapture = vi.fn()
+  changes.hasPointerCapture = () => false
+  const start = { pointerId: 1, isPrimary: true, button: 0, clientX: 80, clientY: 120 }
+  const end = { ...start, clientX: 430 }
+  fireEvent.pointerDown(changes, start)
+  fireEvent.pointerMove(changes, end)
+  fireEvent.pointerUp(changes, end)
+  fireEvent.click(changes, { ...end, detail: 1 })
+  expect(screen.getByRole('region', { name: 'Serve' })).toBeTruthy()
+  expect(ipc.mock.calls.some(([cmd]) => cmd === 'save')).toBe(false)
+  fireEvent.pointerDown(changes, start)
+  fireEvent.pointerUp(changes, start)
+  fireEvent.click(changes, { ...start, detail: 1 })
+  await screen.findByText('Working tree clean')
+})
+
+it('saves sidebar rows per project without starting commands or changing the active pane', async () => {
+  const commands = ['Serve', 'Build'].map((name) => ({
+    ...newCommand(),
+    id: name,
+    name,
+    script: name,
+  }))
+  let saved: import('./model').Project[] = [
+    { id: 'app', path: '/tmp/demo', commands },
+    {
+      id: 'other',
+      path: '/tmp/other',
+      commands: [{ ...newCommand(), name: 'Watch', script: 'watch' }],
+    },
+  ]
+  ipc.mockImplementation(async (cmd, args) => {
+    if (cmd === 'load') return structuredClone(saved)
+    if (cmd === 'save') saved = JSON.parse(JSON.stringify(args)).projects
+  })
+  const view = render(<App />)
+  await screen.findByText('Ready to run')
+  showWaitingRun()
+  const down = (name: string) =>
+    fireEvent.keyDown(screen.getByLabelText('Reorder ' + name), { key: 'ArrowDown', altKey: true })
+  down('Tests')
+  await waitFor(() =>
+    expect(sidebarOrder()).toEqual(['Changes', 'Serve', 'Tests', 'Build', 'Changes', 'Watch']),
+  )
+  down('Tests')
+  await waitFor(() =>
+    expect(sidebarOrder()).toEqual(['Changes', 'Serve', 'Build', 'Tests', 'Changes', 'Watch']),
+  )
+  fireEvent.click(screen.getByTitle('Hide this test run'))
+  down('Serve')
+  await waitFor(() =>
+    expect(sidebarOrder()).toEqual(['Changes', 'Build', 'Serve', 'Changes', 'Watch']),
+  )
+  expect(saved[0].sidebarOrder).toEqual(['changes', 'command:Build', 'command:Serve', 'tests'])
+  expect(saved[1].sidebarOrder).toBeUndefined()
+  expect(screen.getByRole('region', { name: 'Serve' })).toBeTruthy()
+  key('1')
+  expect(screen.getByRole('region', { name: 'Build' })).toBeTruthy()
+  view.unmount()
+  sessions.clear()
+  render(<App />)
+  await screen.findByText('Ready to run')
+  showWaitingRun()
+  fireEvent.click(screen.getAllByTitle('Project options')[0])
+  click('Show Tests')
+  expect(sidebarOrder()).toEqual(['Changes', 'Build', 'Serve', 'Tests', 'Changes', 'Watch'])
+  fireEvent.change(screen.getByLabelText('Filter projects and commands'), {
+    target: { value: 'Serve' },
+  })
+  expect(screen.queryByLabelText('Reorder Serve')).toBeNull()
+  expect(ipc.mock.calls.some(([cmd]) => cmd === 'start')).toBe(false)
+})

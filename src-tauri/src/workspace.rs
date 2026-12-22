@@ -26,6 +26,8 @@ pub struct Project {
     pub file_manager_app: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test_monitor: Option<crate::test_monitor::Settings>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sidebar_order: Vec<String>,
     pub commands: Vec<Command>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -425,12 +427,13 @@ mod tests {
         )
         .unwrap();
         let mut projects = read_config(&settings).unwrap();
+        assert!(projects[0].sidebar_order.is_empty());
+        projects[0].sidebar_order = vec!["tests".into(), "changes".into()];
         projects[0].alias = Some("Demo".into());
         write_config(&settings, &projects).unwrap();
-        assert_eq!(
-            read_config(&settings).unwrap()[0].alias.as_deref(),
-            Some("Demo")
-        );
+        let saved = read_config(&settings).unwrap();
+        assert_eq!(saved[0].alias.as_deref(), Some("Demo"));
+        assert_eq!(saved[0].sidebar_order, ["tests", "changes"]);
         write_config(&settings, &[]).unwrap();
         assert!(read_config(&settings).unwrap().is_empty());
         assert_eq!(

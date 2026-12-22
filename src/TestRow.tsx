@@ -77,7 +77,6 @@ export const TestRow = observer(function TestRow({
   onLeave: () => void
 }) {
   const run = tests.runs.get(project.id)
-  if (!chosen && !tests.visible(project)) return null
   const phase = run?.phase ?? 'waiting'
   const label = run ? resultLabel(run) : labels.waiting
   const subtitle = [run?.suite, label, run?.blocked && 'Commit blocked'].filter(Boolean).join(' · ')

@@ -258,11 +258,10 @@ button.primary:disabled {
   flex: 1;
   overflow: hidden;
 }
-.xterm {
-  height: 100%;
-}
-.xterm .xterm-viewport {
-  scrollbar-width: thin;
+/* xterm renders whole rows. Keep its backing layer in theme below the last row. */
+.console .xterm .xterm-viewport {
+  background-color: var(--base);
+  overflow: hidden;
 }
 .reorder-header,
 .search {
@@ -302,6 +301,24 @@ button.primary:disabled {
 .project-grip:active {
   cursor: grabbing;
 }
+.project-item {
+  position: relative;
+  display: flow-root;
+}
+.project-item .project-grip {
+  position: absolute;
+  inset: 1px auto 0 4px;
+  height: auto;
+  width: 20px;
+  padding: 0;
+  color: var(--muted);
+  opacity: 0;
+}
+.project-item:hover .project-grip,
+.project-item:focus-within .project-grip,
+.project-item .project-grip:active {
+  opacity: 1;
+}
 .project-preview {
   position: fixed;
   top: 0;
@@ -319,11 +336,21 @@ button.primary:disabled {
 .projects .moving {
   opacity: 0.5;
 }
-.projects .drop-before {
-  box-shadow: inset 0 2px var(--mint);
-}
+.projects .drop-before,
 .projects .drop-after {
-  box-shadow: inset 0 -2px var(--mint);
+  position: relative;
+}
+.projects .drop-before::after,
+.projects .drop-after::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: var(--mint);
+  pointer-events: none;
+}
+.projects .drop-after::after {
+  inset: auto 0 0;
 }
 .projects section {
   padding: 8px;

@@ -38,7 +38,7 @@ import {
 import { appName, appTargets, title, type CommandSpec, type Project } from './model'
 import { invoke } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { useProjectOrder } from './projectOrder'
+import { useProjectOrder, type SidebarItem } from './projectOrder'
 import { sessions } from './sessions'
 import { allProjectsSize, sidebarSizeLabel } from './builds'
 import { lazy, useEffect, useState, Suspense } from 'react'
@@ -146,6 +146,120 @@ const CommandRow = observer(function CommandRow({
         </small>
       ) : null}
     </div>
+  )
+})
+
+function ReorderGrip({
+  label,
+  index,
+  move,
+  onPointerDown,
+  disabled,
+}: {
+  label: string
+  index: number
+  move: (from: number, to: number, handle: HTMLElement) => void
+  onPointerDown?: React.PointerEventHandler<HTMLButtonElement>
+  disabled?: boolean
+}) {
+  return (
+    <button
+      disabled={disabled}
+      aria-label={'Reorder ' + label}
+      aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+      title={'Drag to reorder · ' + (windows ? 'Alt' : 'Option') + ' + ↑ or ↓'}
+      onPointerDown={onPointerDown}
+      onKeyDown={(event) => {
+        if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+        event.preventDefault()
+        move(index, index + (event.key === 'ArrowUp' ? -1 : 1), event.currentTarget)
+      }}
+      className="project-grip"
+    >
+      <GripVertical />
+    </button>
+  )
+}
+
+const ProjectItems = observer(function ProjectItems({
+  workspace,
+  p,
+  items,
+  commandShortcut,
+}: {
+  workspace: Workspace
+  p: Project
+  items: SidebarItem[]
+  commandShortcut: Map<string, number>
+}) {
+  const { state, tests, select, popup, run, moveItem } = workspace
+  const { selected, view, sidebarSize } = state
+  const testsChosen = selected === p.id && view === 'tests'
+  const rows = testsChosen || tests.visible(p) ? items : items.filter((item) => item.id !== 'tests')
+  const visibleIds = rows.map((item) => item.id)
+  const enabled = rows.length > 1 && workspace.canReorderItems.get()
+  function move(from: number, to: number, handle?: HTMLElement) {
+    void moveItem(p, visibleIds, from, to, handle)
+  }
+  const { source, gap, begin, projectList, projectPreview, preventDragClick } = useProjectOrder(
+    enabled,
+    move,
+    JSON.stringify(visibleIds),
+  )
+  return (
+    <>
+      <div ref={projectList} onClickCapture={preventDragClick}>
+        {rows.map(({ id, label, command: c }, i) => (
+          <div
+            key={id}
+            className={clsx('project-item', {
+              moving: source === i,
+              'drop-before': gap === i,
+              'drop-after': gap === rows.length && i === gap - 1,
+            })}
+            onPointerDown={(event) => begin(event, i)}
+          >
+            {c ? (
+              <CommandRow
+                project={p}
+                command={c}
+                chosen={selected === c.id}
+                visiblePane={!!(workspace.command.get() && workspace.layout.get()?.has(c.id))}
+                shortcut={commandShortcut.get(c.id)}
+                onPopup={popup}
+                onSelect={select}
+                onRun={run}
+              />
+            ) : id === 'changes' ? (
+              <ProjectChangesRow
+                project={p}
+                summaries={workspace.sidebar.summaries}
+                narrow={sidebarSize < 260}
+                chosen={selected === p.id && view === 'changes'}
+                onSelect={select}
+              />
+            ) : (
+              <TestRow
+                project={p}
+                tests={tests}
+                chosen={testsChosen}
+                onSelect={() => void select(p, p.id, false, 'tests')}
+                onLeave={() => void select(p, p.id)}
+              />
+            )}
+            {enabled && <ReorderGrip label={label} index={i} move={move} />}
+          </div>
+        ))}
+      </div>
+      <div
+        ref={projectPreview}
+        hidden={source < 0}
+        aria-hidden="true"
+        className="project-preview ellipsis"
+      >
+        {rows[source]?.label}
+      </div>
+    </>
   )
 })
 
@@ -261,8 +375,7 @@ export default observer(function App() {
   const { selectedId: buildId, refreshing: refreshingBuilds } = builds.state
   const testProject = projects.find((p) => p.id === tests.dialog.id)
   const buildProject = projects.find((p) => p.id === buildId)
-  const { summaries, updateSummary, refreshPath, prefetch, schedulePrefetch, cancelPrefetch } =
-    sidebar
+  const { updateSummary, refreshPath, prefetch, schedulePrefetch, cancelPrefetch } = sidebar
   const project = workspace.project.get()
   const command = workspace.command.get()
   const commands = workspace.commands.get()
@@ -376,23 +489,13 @@ export default observer(function App() {
                   ) : null}
                 </button>
                 {reordering ? (
-                  <button
+                  <ReorderGrip
                     disabled={!canReorder}
-                    aria-label={'Reorder ' + title(p)}
-                    aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                    title={'Drag to reorder · ' + (windows ? 'Alt' : 'Option') + ' + ↑ or ↓'}
+                    label={title(p)}
+                    index={i}
+                    move={moveProject}
                     onPointerDown={(event) => begin(event, i)}
-                    onKeyDown={(event) => {
-                      if (!event.altKey) return
-                      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-                        event.preventDefault()
-                        moveProject(i, i + (event.key === 'ArrowUp' ? -1 : 1), event.currentTarget)
-                      }
-                    }}
-                    className="project-grip"
-                  >
-                    <GripVertical />
-                  </button>
+                  />
                 ) : (
                   <button title="Project options" onClick={(event) => popup(event, p)}>
                     <Ellipsis />
@@ -401,19 +504,11 @@ export default observer(function App() {
               </div>
               {expanded ? (
                 <>
-                  <ProjectChangesRow
-                    project={p}
-                    summaries={summaries}
-                    narrow={sidebarSize < 260}
-                    chosen={selected === p.id && view === 'changes'}
-                    onSelect={select}
-                  />
-                  <TestRow
-                    project={p}
-                    tests={tests}
-                    chosen={selected === p.id && view === 'tests'}
-                    onSelect={() => void select(p, p.id, false, 'tests')}
-                    onLeave={() => void select(p, p.id)}
+                  <ProjectItems
+                    workspace={workspace}
+                    p={p}
+                    items={items}
+                    commandShortcut={commandShortcut}
                   />
                   {!p.commands.length ? (
                     <button
@@ -426,19 +521,6 @@ export default observer(function App() {
                       Import Scripts…
                     </button>
                   ) : null}
-                  {items.map((c) => (
-                    <CommandRow
-                      key={c.id}
-                      project={p}
-                      command={c}
-                      chosen={selected === c.id}
-                      visiblePane={!!(command && layout?.has(c.id))}
-                      shortcut={commandShortcut.get(c.id)}
-                      onPopup={popup}
-                      onSelect={select}
-                      onRun={run}
-                    />
-                  ))}
                   <ProjectBuildFooter project={p} builds={builds} />
                 </>
               ) : null}

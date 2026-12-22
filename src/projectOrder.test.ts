@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { newCommand, type Project } from './model'
-import { projectGap, reordered } from './projectOrder'
+import { projectGap, reordered, sidebarItems } from './projectOrder'
 
 const projects: Project[] = ['a', 'b', 'c'].map((id) => ({
   id,
@@ -49,4 +49,22 @@ it('skips saves for unchanged or out-of-range moves', () => {
   expect(reordered(projects, 1, 1)).toBe(projects)
   expect(reordered(projects, 0, -1)).toBe(projects)
   expect(reordered(projects, 2, 3)).toBe(projects)
+})
+
+it('keeps the default order for existing projects and reconciles saved rows by command ID', () => {
+  const command = { ...newCommand(), id: 'tests', name: 'Renamed' }
+  const project = { ...projects[0], commands: [command, { ...newCommand(), id: 'new' }] }
+  expect(sidebarItems(project).map((item) => item.id)).toEqual([
+    'changes',
+    'tests',
+    'command:tests',
+    'command:new',
+  ])
+  const rows = sidebarItems({
+    ...project,
+    sidebarOrder: ['changes', 'command:removed', 'command:tests', 'tests', 'changes'],
+  })
+  expect(rows.map((item) => item.id)).toEqual(['changes', 'command:tests', 'command:new', 'tests'])
+  expect(rows[1].label).toBe('Renamed')
+  expect(rows[1].command).toBe(command)
 })

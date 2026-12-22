@@ -91,6 +91,8 @@ Open **Frontend** and **Test watcher** side by side while coding in your editor.
 > [!TIP]
 > Working across three folders named `frontend`? Choose **… → Rename Project…** to give each one a display alias in the sidebar. Filtering matches both the alias and the real folder name. **Remove Project from List…** and **Remove Command from List…** only update local settings and never delete, move, or rename your files.
 
+Within an expanded project, drag **Changes**, **Tests**, or a command to a new position. Each project remembers its own order, even when **Tests** is temporarily hidden. Clear the sidebar filter before dragging. Numbered shortcuts follow the command order in the sidebar.
+
 Use **File → Reorder Projects** (or **… → Reorder Projects** beside any project) to arrange the sidebar. Drag a handle to the highlighted drop line, or focus a handle and press **Option** (macOS) or **Alt** (Windows) with **↑** or **↓**. Each move saves right away. Press **Esc** during a drag to cancel that move, then click **Done** when finished.
 
 To jump straight into your editor or file manager, open the project menu and choose **Open in VS Code** or **Open in Finder** (**Open in Explorer** on Windows). Choose **… → Configure Open In…** to set a different **Editor** or **File manager** for that project (click **Choose…** and **Save**, or **Reset** to return to the default).

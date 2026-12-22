@@ -11,7 +11,7 @@ import { basename, title, type CommandSpec, type Project, type Manifest } from '
 import { exportConfiguration, importConfiguration, minSidebar, maxSidebar } from './configuration'
 import { sessions, Session } from './sessions'
 import { createUpdates, startCommands } from './updates'
-import { reordered } from './projectOrder'
+import { reordered, sidebarItems } from './projectOrder'
 import { createSidebarChanges } from './useSidebarChanges'
 import { loadCollapsedProjects } from './useCollapsedProjects'
 import { PaneLayout } from './panes'
@@ -108,18 +108,26 @@ export function createWorkspace() {
   )
   const command = computed(() => project.get()?.commands.find((c) => c.id === state.selected))
   const session = computed(() => sessions.get(state.selected))
-  const commands = computed(() => state.projects.flatMap((p) => p.commands))
+  const orderedProjects = computed(() =>
+    state.projects.map((p, i) => ({ p, i, rows: sidebarItems(p) })),
+  )
+  const commands = computed(() =>
+    orderedProjects.get().flatMap(({ rows }) => rows.flatMap((item) => item.command ?? [])),
+  )
   const running = computed(() => Array.from(sessions.values()).filter((s) => s.active))
   const activeProjects = computed(() => new Set(running.get().map((s) => s.project.id)))
   const layout = computed(() => project.get() && layouts.get(project.get()!.id))
   const matches = (s: string) => s.toLowerCase().includes(state.filter.toLowerCase())
   const visible = computed(() =>
-    state.projects
-      .map((p, i) => {
+    orderedProjects
+      .get()
+      .map(({ p, i, rows }) => {
         const all = state.reordering || matches(title(p)) || matches(basename(p.path))
-        const items = p.commands.filter((c) => all || matches(c.name) || matches(c.script))
+        const items = rows.filter(
+          ({ command: c }) => all || !c || matches(c.name) || matches(c.script),
+        )
         const expanded = !state.reordering && (!!state.filter || !collapsed.has(p.id))
-        return { p, i, items, expanded, show: all || items.length }
+        return { p, i, items, expanded, show: all || items.some((item) => item.command) }
       })
       .filter((r) => r.show),
   )
@@ -265,15 +273,13 @@ export function createWorkspace() {
     state.reordering = true
     requestAnimationFrame(() => reorderDone.current?.focus())
   }
-  const canReorder = computed(
-    () =>
-      state.reordering &&
-      !!state.loaded &&
-      state.projects.length > 1 &&
-      !state.transferring &&
-      !dialogOpen.get() &&
-      !state.dragging,
+  const canArrange = computed(
+    () => !!state.loaded && !state.transferring && !dialogOpen.get() && !state.dragging,
   )
+  const canReorder = computed(
+    () => state.reordering && state.projects.length > 1 && canArrange.get(),
+  )
+  const canReorderItems = computed(() => !state.filter && !state.reordering && canArrange.get())
 
   async function moveProject(from: number, to: number, handle?: HTMLElement) {
     if (!canReorder.get() || adding || removing || closing) return
@@ -281,6 +287,27 @@ export function createWorkspace() {
     if (next === state.projects || !(await save(next))) return
     flushSync(() => {
       state.projects = next
+    })
+    handle?.focus({ preventScroll: true })
+    handle?.scrollIntoView({ block: 'nearest' })
+  }
+  async function moveItem(
+    p: Project,
+    visibleIds: string[],
+    from: number,
+    to: number,
+    handle?: HTMLElement,
+  ) {
+    if (!canReorderItems.get() || adding || removing || closing) return
+    const moved = reordered(visibleIds, from, to)
+    if (moved === visibleIds) return
+    // Only replace visible slots, so hidden rows keep their saved positions.
+    const replacements = new Map(visibleIds.map((id, index) => [id, moved[index]]))
+    const sidebarOrder = sidebarItems(p).map(({ id }) => replacements.get(id) ?? id)
+    const next = state.projects.map((item) => (item === p ? { ...p, sidebarOrder } : item))
+    if (!(await save(next))) return
+    flushSync(() => {
+      p.sidebarOrder = sidebarOrder
     })
     handle?.focus({ preventScroll: true })
     handle?.scrollIntoView({ block: 'nearest' })
@@ -334,6 +361,9 @@ export function createWorkspace() {
     if (!state.editor) nextImport()
   }
   async function update(p: Project, patch: Partial<Project>) {
+    if (patch.commands && p.sidebarOrder?.length) {
+      patch = { ...patch, sidebarOrder: sidebarItems({ ...p, ...patch }).map((item) => item.id) }
+    }
     const next = { ...p, ...patch }
     if (!(await save(state.projects.map((item) => (item.id === p.id ? next : item))))) return
     const changed = patch.commands?.find((c) => !p.commands.includes(c))
@@ -755,6 +785,7 @@ export function createWorkspace() {
     toggleProject,
     popup,
     moveProject,
+    moveItem,
     run,
     select,
     focusPane,
@@ -779,6 +810,7 @@ export function createWorkspace() {
     layout,
     visible,
     canReorder,
+    canReorderItems,
     updateLabel,
     dialogOpen,
   }

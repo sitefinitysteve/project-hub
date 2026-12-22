@@ -21,6 +21,7 @@ export interface Project {
   testMonitor?: import('./testMonitor').TestSettings | null
   editorApp?: string | null
   fileManagerApp?: string | null
+  sidebarOrder?: string[]
   commands: CommandSpec[]
 }
 export interface Manifest {
