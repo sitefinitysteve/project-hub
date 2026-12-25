@@ -1,6 +1,6 @@
 [package]
 name = "project-hub"
-version = "1.0.5"
+version = "1.0.6"
 description = "Run local project commands and review Git changes in one window"
 authors = ["Steve McNiven-Scott"]
 license = "MIT"

@@ -165,6 +165,20 @@ export class Session {
     clearTimeout(this.retry)
     this.observer?.disconnect()
   }
+  get clearable() {
+    return !!this.term || (!this.active && this.phase !== 'Ready')
+  }
+  // A live terminal keeps its process. A finished one goes back to the ready state.
+  clear() {
+    if (this.active) {
+      this.term?.clear()
+      return
+    }
+    this.dispose()
+    this.phase = 'Ready'
+    this.reason = ''
+    this.exitCode = null
+  }
   async start() {
     if (this.active) return
     this.dispose()

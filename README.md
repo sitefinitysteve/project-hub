@@ -70,7 +70,7 @@ To check manually, open **Project Hub → Check for Updates…** on macOS or **S
 1. **Add a project folder.** Drop a folder onto the window or click **Add Project**. Project Hub looks for a favicon or app icon automatically, and you can swap it anytime with **… → Choose Icon…** (or revert with **… → Use Automatic Icon**).
 2. **Import scripts or save a command.** When you add a folder, Project Hub scans T3 Code, VS Code tasks, `package.json`, and `composer.json` so you can pick the scripts you want. Every imported command starts stopped. To save any other shell command, choose **… → Add Command…**.
 3. **Start, restart, and stop from the sidebar.** Hover a command to click **Run**, **Restart**, or **Stop**, or right-click it for all command actions. Click inside a running terminal to type, paste, or answer interactive prompts.
-4. **Watch two commands side by side.** Right-click a second command in the same project and choose **Open Beside**, or Shift-click it. Drag the divider to resize panes, double-click it for equal widths, and right-click a command to choose **Close Pane** to hide its terminal while the process keeps running.
+4. **Watch two commands side by side.** Right-click a second command in the same project and choose **Open Beside**, or Shift-click it. Drag the divider to resize panes, double-click it for equal widths, and click **×** in a pane's header to hide its terminal while the process keeps running.
 5. **Switch projects freely.** Jump to another repo's logs or open **Changes** while your servers stay active. Click back later and your scrollback is still right where you left it.
 
 ### A realistic setup
@@ -139,7 +139,7 @@ Dependencies run within the same project, and Project Hub waits up to 60 seconds
 
 Each command runs inside a real pseudo-terminal powered by [xterm.js](https://xtermjs.org/), using login `zsh` on macOS or Windows PowerShell on Windows. Click a pane to focus keyboard shortcuts on it, and hover its header title to see the full shell command.
 
-Each terminal keeps up to 4,000 lines of scrollback in memory. Starting a fresh run replaces the previous terminal output. Visible terminals use WebGL by default and fall back to standard rendering when WebGL is unavailable. If you notice blank panes or garbled text, turn off **Settings → Hardware Acceleration**. That setting applies immediately on the current machine without restarting commands or clearing output.
+Each terminal keeps up to 4,000 lines of scrollback in memory. Starting a fresh run replaces the previous terminal output. Click **Clear** in the pane header to empty the scrollback, or to reset a finished command to **Ready to run**. Visible terminals use WebGL by default and fall back to standard rendering when WebGL is unavailable. If you notice blank panes or garbled text, turn off **Settings → Hardware Acceleration**. That setting applies immediately on the current machine without restarting commands or clearing output.
 
 <details>
 <summary><strong>Script discovery details (package.json, composer.json, VS Code tasks, and T3 Code)</strong></summary>
@@ -299,7 +299,7 @@ If an MCP client lists the tools but cannot reach a project, run `ph projects --
 | Run or stop the active command | ⌘ R | Ctrl R |
 | Restart the active command | ⇧ ⌘ R | Ctrl Shift R |
 | Switch between the first nine commands | ⌘ 1–9 | Ctrl 1–9 |
-| Clear terminal scrollback | ⌘ K | Ctrl K |
+| Clear terminal output | ⌘ K | Ctrl K |
 | Show Explorer | ⇧ ⌘ E | Ctrl Shift E |
 | Show Changes | ⇧ ⌘ G | Ctrl Shift G |
 | Save an open file in Explorer | ⌘ S | Ctrl S |

@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { observer } from 'mobx-react-lite'
-import { Terminal } from 'lucide-react'
+import { Eraser, Terminal, X } from 'lucide-react'
 import { sessions } from './sessions'
 import { observeWebgl } from './webgl'
 
@@ -12,6 +12,7 @@ export default observer(function CommandPane({
   mod,
   style,
   onFocus,
+  onClose,
 }: {
   id: string
   active: boolean
@@ -19,6 +20,7 @@ export default observer(function CommandPane({
   mod: string
   style: React.CSSProperties
   onFocus: () => void
+  onClose: () => void
 }) {
   const pane = useRef<HTMLElement>(null)
   const host = useRef<HTMLDivElement>(null)
@@ -51,6 +53,25 @@ export default observer(function CommandPane({
           {command.name}
         </b>
         <div data-tauri-drag-region="" className="spacer" />
+        {session.clearable ? (
+          <button
+            title={(session.active ? 'Clear scrollback' : 'Clear output') + ' · ' + mod + 'K'}
+            onClick={() => {
+              session.clear()
+              session.term?.focus()
+            }}
+          >
+            <Eraser />
+            Clear
+          </button>
+        ) : null}
+        <button
+          title={session.active ? 'Close pane · The command keeps running' : 'Close pane'}
+          aria-label={'Close ' + command.name + ' pane'}
+          onClick={onClose}
+        >
+          <X />
+        </button>
       </header>
       <div
         ref={host}

@@ -586,6 +586,7 @@ export default observer(function App() {
                     style={{ flexGrow: pane.weight }}
                     mod={mod}
                     onFocus={() => focusPane(pane.id)}
+                    onClose={() => closePane(pane.id)}
                   />
                 </Fragment>
               ))}
@@ -657,7 +658,7 @@ export default observer(function App() {
                   <Columns2 />
                   Open Beside
                 </button>
-              ) : command && project === menu.project && layout && layout.panes.length > 1 ? (
+              ) : command && project === menu.project && layout ? (
                 <button
                   title="Close this pane without stopping the command"
                   onClick={() => closePane(menu.command!.id)}
@@ -675,10 +676,10 @@ export default observer(function App() {
                   Restart
                 </button>
               ) : null}
-              {sessions.get(menu.command!.id)?.term ? (
-                <button onClick={() => sessions.get(menu.command!.id)?.term?.clear()}>
+              {sessions.get(menu.command!.id)?.clearable ? (
+                <button onClick={() => sessions.get(menu.command!.id)?.clear()}>
                   <Eraser />
-                  Clear Scrollback
+                  {sessions.get(menu.command!.id)?.active ? 'Clear Scrollback' : 'Clear Output'}
                 </button>
               ) : null}
             </>

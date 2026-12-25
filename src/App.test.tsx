@@ -27,6 +27,7 @@ vi.mock('@tauri-apps/api/menu', () => ({
   Menu: { new: async () => ({ setAsAppMenu: vi.fn(), setAsWindowMenu: vi.fn() }) },
 }))
 vi.mock('@xterm/xterm', () => ({ Terminal: class {} }))
+vi.mock('./webgl', () => ({ observeWebgl: () => vi.fn() }))
 vi.mock('./monaco', () => ({
   openEditor: (_el: HTMLElement, _path: string, text: string, change: (v: number) => void) => {
     const input = document.createElement('textarea')
@@ -147,6 +148,33 @@ it('switches between the terminal, Explorer, Markdown, editing and Changes', asy
   click('Done')
   await screen.findByRole('heading', { name: 'Updated' })
   key('g', true)
+  await screen.findByText('Working tree clean')
+  click('Serve')
+  await screen.findByText('Ready to run')
+})
+
+it('clears a finished command and closes its pane from the header', async () => {
+  render(<App />)
+  await screen.findByText('Ready to run')
+  expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull()
+  const session = [...sessions.values()][0]
+  const term = { clear: vi.fn(), focus: vi.fn(), dispose: vi.fn(), open: vi.fn() }
+  act(() => {
+    session.term = term as unknown as typeof session.term
+    session.phase = 'Running'
+  })
+  click('Clear')
+  expect(term.clear).toHaveBeenCalledOnce()
+  expect(session.phase).toBe('Running')
+  act(() => {
+    session.phase = 'Stopped'
+  })
+  click('Clear')
+  expect(term.dispose).toHaveBeenCalledOnce()
+  expect(session.phase).toBe('Ready')
+  await screen.findByText('Ready to run')
+  expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull()
+  click('Close Serve pane')
   await screen.findByText('Working tree clean')
   click('Serve')
   await screen.findByText('Ready to run')

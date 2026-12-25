@@ -181,9 +181,12 @@ export function createWorkspace() {
     state.selected = id
   }
   function closePane(id: string) {
+    const p = project.get()!
     const group = layout.get()!
     group.close(id)
-    state.selected = group.active
+    // Closing the last pane falls back to the project's Changes view.
+    state.selected = group.active || p.id
+    if (!group.active) state.view = 'changes'
   }
   function setup(p: Project) {
     void invoke<string | null>('icon', { path: p.path, custom: p.iconPath || null })
@@ -540,7 +543,7 @@ export function createWorkspace() {
     else if (key === 'r') {
       if (command.get()) run(state.selected, e.shiftKey)
       else projectView.current?.refresh()
-    } else if (key === 'k' && session.get()?.term) session.get()?.term?.clear()
+    } else if (key === 'k') session.get()?.clear()
     else if (/^[1-9]$/.test(key) && commands.get()[+key - 1]) {
       state.filter = ''
       const id = commands.get()[+key - 1].id
