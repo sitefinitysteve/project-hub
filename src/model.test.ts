@@ -58,4 +58,12 @@ it('names each project action using the selected app or the platform default', (
   expect(appName({ editorApp: 'C:\\Program Files\\Example Editor.EXE' }, 'editorApp', true)).toBe(
     'Example Editor',
   )
+  const path = 'C:\\Programs\\Microsoft VS Code Insiders\\Code - Insiders.exe'
+  const editors = [
+    { name: 'VS Code Insiders', path },
+    { name: 'Zed', path: 'C:\\Programs\\Zed\\Zed.exe' },
+  ]
+  expect(appName({}, 'editorApp', true, editors)).toBe('VS Code Insiders')
+  expect(appName({ editorApp: editors[1].path }, 'editorApp', true, editors)).toBe('Zed')
+  expect(appName({}, 'editorApp', true)).toBe('Editor')
 })

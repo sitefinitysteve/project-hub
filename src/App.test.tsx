@@ -128,6 +128,35 @@ it('loads a project and imports scripts as stopped commands without starting eit
   expect(ipc.mock.calls.filter(([cmd]) => cmd === 'save')).toHaveLength(2)
 })
 
+it('names the detected editor and saves another installed one', async () => {
+  const fallback = ipc.getMockImplementation()!
+  const zed = '/Applications/Zed.app'
+  ipc.mockImplementation(async (cmd, args) =>
+    cmd === 'installed_editors'
+      ? [
+          { name: 'VS Code Insiders', path: '/Applications/Visual Studio Code - Insiders.app' },
+          { name: 'Zed', path: zed },
+        ]
+      : fallback(cmd, args),
+  )
+  render(<App />)
+  await screen.findByText('Ready to run')
+  fireEvent.click(screen.getByTitle('Project options'))
+  await screen.findByRole('button', { name: 'Open in VS Code Insiders' })
+  click('Configure Open In…')
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Installed editors' }), {
+    target: { value: zed },
+  })
+  click('Save')
+  await waitFor(() =>
+    expect(ipc).toHaveBeenCalledWith('save', {
+      projects: [expect.objectContaining({ editorApp: zed })],
+    }),
+  )
+  fireEvent.click(screen.getByTitle('Project options'))
+  await screen.findByRole('button', { name: 'Open in Zed' })
+})
+
 it('switches between the terminal, Explorer, Markdown, editing and Changes', async () => {
   render(<App />)
   await screen.findByText('Ready to run')

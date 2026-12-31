@@ -95,7 +95,7 @@ Within an expanded project, drag **Changes**, **Tests**, or a command to a new p
 
 Use **File → Reorder Projects** (or **… → Reorder Projects** beside any project) to arrange the sidebar. Drag a handle to the highlighted drop line, or focus a handle and press **Option** (macOS) or **Alt** (Windows) with **↑** or **↓**. Each move saves right away. Press **Esc** during a drag to cancel that move, then click **Done** when finished.
 
-To jump straight into your editor or file manager, open the project menu and choose **Open in VS Code** or **Open in Finder** (**Open in Explorer** on Windows). Choose **… → Configure Open In…** to set a different **Editor** or **File manager** for that project (click **Choose…** and **Save**, or **Reset** to return to the default).
+To jump straight into your editor or file manager, open the project menu and choose **Open in VS Code** or **Open in Finder** (**Open in Explorer** on Windows). Project Hub finds installed editors, including VS Code Insiders, Cursor, Windsurf, VSCodium, Zed, Sublime Text, and JetBrains IDEs, and uses VS Code by default when you have it. Choose **… → Configure Open In…** to pick another installed **Editor** for that project, or click **Choose…** to select any **Editor** or **File manager** application.
 
 ## Builds, dev servers, and watchers
 

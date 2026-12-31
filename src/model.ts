@@ -33,10 +33,24 @@ export interface Manifest {
 export const basename = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() || path
 export const appTargets = ['editorApp', 'fileManagerApp'] as const
 type AppTarget = (typeof appTargets)[number]
-export function appName(project: Pick<Project, AppTarget>, target: AppTarget, windows: boolean) {
+/** An installed editor. The backend lists the default first. */
+export interface InstalledEditor {
+  name: string
+  path: string
+}
+export function appName(
+  project: Pick<Project, AppTarget>,
+  target: AppTarget,
+  windows: boolean,
+  editors: InstalledEditor[] = [],
+) {
   const path = project[target]
-  if (path) return basename(path).replace(/\.(app|exe)$/i, '')
-  return target === 'editorApp' ? 'VS Code' : windows ? 'Explorer' : 'Finder'
+  if (path) {
+    const known = target === 'editorApp' && editors.find((editor) => editor.path === path)
+    return known ? known.name : basename(path).replace(/\.(app|exe)$/i, '')
+  }
+  if (target === 'fileManagerApp') return windows ? 'Explorer' : 'Finder'
+  return editors[0]?.name ?? (windows ? 'Editor' : 'VS Code')
 }
 export const title = (p: Project) => p.alias || basename(p.path)
 export const newCommand = (): CommandSpec => ({

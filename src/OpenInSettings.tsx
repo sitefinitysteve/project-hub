@@ -1,6 +1,6 @@
 import { open } from '@tauri-apps/plugin-dialog'
 import { Check, ExternalLink, Folder, RotateCcw } from 'lucide-react'
-import { appName, appTargets, title, type Project } from './model'
+import { appName, appTargets, title, type InstalledEditor, type Project } from './model'
 
 import { useState } from 'react'
 type Target = (typeof appTargets)[number]
@@ -9,11 +9,13 @@ type Apps = Pick<Project, Target>
 export default function OpenInSettings({
   project,
   windows,
+  editors,
   onSave,
   onClose,
 }: {
   project: Project
   windows: boolean
+  editors: InstalledEditor[]
   onSave: (apps: Apps) => void
   onClose: () => void
 }) {
@@ -57,12 +59,30 @@ export default function OpenInSettings({
             <div title={draft[target] || undefined} className="ellipsis">
               {labels[target]}{' '}
               <small className="ellipsis">
-                {appName(draft, target, windows)}
+                {appName(draft, target, windows, editors)}
                 {draft[target] ? '' : ' (default)'}
               </small>
             </div>
             <div className="inline">
-              {draft[target] ? (
+              {target === 'editorApp' && editors.length ? (
+                <select
+                  aria-label="Installed editors"
+                  value={draft.editorApp ?? ''}
+                  onChange={(event) =>
+                    setDraft({ ...draft, editorApp: event.target.value || null })
+                  }
+                >
+                  <option value="">Default ({editors[0].name})</option>
+                  {editors.map((editor) => (
+                    <option key={editor.path} value={editor.path}>
+                      {editor.name}
+                    </option>
+                  ))}
+                  {draft.editorApp && !editors.some((e) => e.path === draft.editorApp) ? (
+                    <option value={draft.editorApp}>{appName(draft, target, windows)}</option>
+                  ) : null}
+                </select>
+              ) : draft[target] ? (
                 <button
                   type="button"
                   title={'Reset ' + labels[target].toLowerCase() + ' to default'}

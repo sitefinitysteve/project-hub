@@ -7,7 +7,14 @@ import { open, confirm } from '@tauri-apps/plugin-dialog'
 import { observable, computed, runInAction } from 'mobx'
 import { createRef } from 'react'
 import { flushSync } from 'react-dom'
-import { basename, title, type CommandSpec, type Project, type Manifest } from './model'
+import {
+  basename,
+  title,
+  type CommandSpec,
+  type InstalledEditor,
+  type Project,
+  type Manifest,
+} from './model'
 import { exportConfiguration, importConfiguration, minSidebar, maxSidebar } from './configuration'
 import { sessions, Session } from './sessions'
 import { createUpdates, startCommands } from './updates'
@@ -58,6 +65,7 @@ export function createWorkspace() {
       reordering: false,
       editor: undefined as EditorState | undefined,
       menu: undefined as Popup | undefined,
+      editors: [] as InstalledEditor[],
       sidebarSize: Number(localStorage.getItem('sidebar')) || 274,
       hardwareAcceleration: localStorage.getItem('hardwareAcceleration') !== 'false',
     },
@@ -452,7 +460,16 @@ export function createWorkspace() {
     })
     if (path) await update(p, { iconPath: path })
   }
+  function findEditors() {
+    void invoke<InstalledEditor[]>('installed_editors')
+      .then((found) => {
+        state.editors = found ?? []
+      })
+      .catch(report)
+  }
   function popup(e: React.MouseEvent, p: Project, c?: CommandSpec) {
+    // Pick up editors installed or removed since the last time.
+    if (!c) findEditors()
     state.menu = {
       project: p,
       command: c,
@@ -612,6 +629,7 @@ export function createWorkspace() {
     const stopTests = tests.start()
     const cleanup: (() => void)[] = []
     let updateTimer: number | undefined
+    findEditors()
     void getVersion()
       .then((value) => {
         state.version = value

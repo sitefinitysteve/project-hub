@@ -752,7 +752,9 @@ export default observer(function App() {
                   }
                 >
                   {target === 'editorApp' ? <CodeXml /> : <FolderOpen />}
-                  <span className="ellipsis">Open in {appName(menu.project, target, windows)}</span>
+                  <span className="ellipsis">
+                    Open in {appName(menu.project, target, windows, state.editors)}
+                  </span>
                 </button>
               ))}
               <button
@@ -827,6 +829,7 @@ export default observer(function App() {
               <OpenInSettings
                 project={editor.project}
                 windows={windows}
+                editors={state.editors}
                 onSave={(patch) => editor && update(editor.project, patch)}
                 onClose={nextImport}
               />

@@ -2,6 +2,8 @@ use crate::workspace::{read_projects, Project};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
+mod editors;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Target {
@@ -36,36 +38,28 @@ fn application(project: &Project, target: Target) -> Result<PathBuf, String> {
     default_application(target)
 }
 
-#[cfg(not(windows))]
 fn default_application(target: Target) -> Result<PathBuf, String> {
-    Ok(match target {
-        Target::EditorApp => "Visual Studio Code".into(),
-        Target::FileManagerApp => "Finder".into(),
-    })
-}
-
-#[cfg(windows)]
-fn default_application(target: Target) -> Result<PathBuf, String> {
-    use std::env;
     match target {
-        Target::FileManagerApp => env::var_os("WINDIR")
+        Target::EditorApp => match editors::installed().into_iter().next() {
+            Some(editor) => Ok(editor.path),
+            // Launch Services can still find VS Code outside the Applications folders.
+            None if !cfg!(windows) => Ok("Visual Studio Code".into()),
+            None => Err("No code editor found. Choose one in Configure Open In…".into()),
+        },
+        #[cfg(not(windows))]
+        Target::FileManagerApp => Ok("Finder".into()),
+        #[cfg(windows)]
+        Target::FileManagerApp => std::env::var_os("WINDIR")
             .map(|dir| PathBuf::from(dir).join("explorer.exe"))
             .ok_or_else(|| "Could not locate Windows Explorer.".into()),
-        Target::EditorApp => dirs::data_local_dir()
-            .map(|dir| dir.join("Programs"))
-            .into_iter()
-            .chain(
-                ["ProgramFiles", "ProgramFiles(x86)"]
-                    .into_iter()
-                    .filter_map(env::var_os)
-                    .map(PathBuf::from),
-            )
-            .map(|dir| dir.join("Microsoft VS Code/Code.exe"))
-            .find(|path| path.is_file())
-            .ok_or_else(|| {
-                "VS Code not found. Select the application in Configure Open In…".into()
-            }),
     }
+}
+
+#[tauri::command]
+pub async fn installed_editors() -> Result<Vec<editors::Editor>, String> {
+    tauri::async_runtime::spawn_blocking(editors::installed)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

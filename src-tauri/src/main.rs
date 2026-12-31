@@ -52,6 +52,7 @@ fn main() {
             workspace::icon,
             show_folder,
             open_in::open_project,
+            open_in::installed_editors,
             explorer::list_folders,
             explorer::read_text,
             explorer::save_text,
